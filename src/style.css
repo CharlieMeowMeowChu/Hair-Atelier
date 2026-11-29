@@ -33,6 +33,11 @@ dialog::backdrop { background: #0009; }
 .drawer-heading button { min-width: 64px; }
 .backup-download:not([hidden]) { display: inline-flex; min-height: 44px; align-items: center; margin: 8px 0 0 8px; padding: 0 12px; border-radius: 12px; color: #261b24; background: #ffccd8; font-weight: 800; text-decoration: none; }
 #conflict-backup-error { color: #ffb6b6; }
+#open-recovery, #manage-recovery { margin-top: 8px; padding: 0 12px; }
+#recovery-error { color: #ffb6b6; }
+#recovery-candidates { display: grid; gap: 8px; border: 0; margin: 0 0 12px; padding: 0; }
+#recovery-candidates label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px; border: 1px solid #65576a; border-radius: 10px; }
+#recovery-candidates input { width: 20px; height: 20px; flex: none; accent-color: #ff9cba; }
 .drawer-tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .hint { display: none; }
 @media (min-width: 700px) { main { height: auto; min-height: 100dvh; padding: 30px 18px; overflow: visible; gap: 12px; } #stage { min-height: 480px; } .tools { grid-template-columns: repeat(4, 1fr); } .controls { grid-template-columns: repeat(4, 1fr); } #overlay { grid-template-columns: repeat(6, minmax(0, 1fr)); } .drawer-tools { grid-template-columns: repeat(4, minmax(0, 1fr)); } .hint { display: block; margin: 0 4px; color: #b9adbd; font-size: .78rem; line-height: 1.45; } }

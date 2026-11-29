@@ -203,7 +203,7 @@ try {
     if (!equal(backup.indexedDb, expected.indexedDb)) throw new Error('Backup differs from the exact IndexedDB values');
     if (!equal(backup.localStorage, expected.localStorage)) throw new Error('Backup differs from the exact localStorage values');
     if (memory === undefined) {
-      if ('memoryHistory' in backup) throw new Error('A default or unmodified editor was falsely exported as unsaved work');
+      if ('memoryHistory' in backup) throw new Error('An unloaded default editor was falsely exported as recoverable work');
     } else {
       if (typeof backup.memoryHistory !== 'string' || !equal(JSON.parse(backup.memoryHistory), memory)) throw new Error('Unsaved in-memory hairstyle or its undo history was not preserved');
     }
@@ -362,7 +362,8 @@ try {
   await closeBackup();
 
   // Test distinct null, undefined and absent marker values. Starting in a
-  // conflict must not export the default hairstyle as unsaved user work.
+  // conflict must not export the unloaded default; a successfully loaded
+  // history must be retained even if it has no unsaved edits.
   for (const kind of ['null', 'undefined', 'missing']) {
     await evaluate(other, `new Promise((resolve, reject) => {
       const open = indexedDB.open('hair-atelier', 1);
@@ -386,7 +387,8 @@ try {
     if (markerBefore.indexedDb['localstorage-source-v1'].kind !== kind) throw new Error('Test did not construct marker ' + kind);
     await openBackup();
     const markerText = await prepare();
-    assertBackup(markerText, markerBefore, undefined);
+    const expectedLoadedHistory = kind === 'missing' ? JSON.parse(markerBefore.indexedDb['current-v4'].value) : undefined;
+    assertBackup(markerText, markerBefore, expectedLoadedHistory);
     await closeBackup();
     if (!equal(await inspect(), markerBefore)) throw new Error('Backing up marker ' + kind + ' changed data');
   }

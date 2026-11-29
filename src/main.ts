@@ -23,7 +23,8 @@ import { clipSweepToBounds, sweepStepPixels } from './sweep-sampling';
 import { panCamera, type PanPosition } from './camera-pan';
 import { canRenderHistory } from './runtime-budget';
 import { monitorOfflineStatus } from './offline-status';
-import { readConflictBackup } from './conflict-backup';
+import { readConflictBackup, type ConflictBackup } from './conflict-backup';
+import { enumerateRecoveryCandidates, listRecoveryArchives, resolveConflict, type RecoveryCandidate } from './conflict-recovery';
 
 function startApp(): void {
   const stage = document.querySelector<HTMLElement>('#stage');
@@ -34,6 +35,11 @@ function startApp(): void {
   // asynchronous IndexedDB read has completed.
   let storageInitialized = false;
   let backupPreparing = false;
+  let recoveryActive = false;
+  let recoveryBusy = false;
+  let recoverySession = 0;
+  let memoryHasMeaningfulState = false;
+  let manualLoadInProgress = false;
   let graphicsState: 'ready' | 'lost' | 'restoring' = 'ready';
   let graphicsGeneration = 0;
   const initialControls = [...document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('button, input, select')]
@@ -42,9 +48,14 @@ function startApp(): void {
     const backupAvailable = Boolean(document.querySelector('#backup-conflict:not([hidden]), #backup-dialog[open]'));
     for (const { control, disabled } of initialControls) {
       // Saving an already completed hairstyle remains available during loss.
-      const safeDuringLoss = control.id === 'save' || (backupAvailable && (control.id === 'backup-conflict' || Boolean(control.closest('#backup-dialog'))));
+      const safeDuringLoss = control.id === 'save' || control.id === 'cancel-recovery' || (backupAvailable && (control.id === 'backup-conflict' || Boolean(control.closest('#backup-dialog'))));
+      const selectedRecovery = Boolean(document.querySelector<HTMLInputElement>('input[name="recovery-source"]:checked'));
       control.disabled = disabled || !storageInitialized || (graphicsState !== 'ready' && !safeDuringLoss) ||
-        (control.id === 'prepare-conflict-backup' && backupPreparing);
+        (control.id === 'prepare-conflict-backup' && backupPreparing) ||
+        (control.id === 'open-recovery' && manualLoadInProgress) ||
+        (recoveryActive && !control.closest('#recovery-dialog')) ||
+        (recoveryBusy && Boolean(control.closest('#recovery-dialog'))) ||
+        (control.id === 'confirm-recovery' && (!recoveryActive || !selectedRecovery || Boolean(document.querySelector<HTMLFieldSetElement>('#recovery-candidates')?.disabled)));
     }
   }
   syncControls();
@@ -208,7 +219,8 @@ function startApp(): void {
       return undefined;
     }
   }
-  function persistState(): Promise<boolean> {
+  function persistState(userEdit = true): Promise<boolean> {
+    if (userEdit) memoryHasMeaningfulState = true;
     return persistEditorHistory(editor);
   }
   let editor = new HairEditor(createDemoHairState());
@@ -232,7 +244,7 @@ function startApp(): void {
     return;
   }
   function graphicsAvailable(): boolean {
-    return graphicsState === 'ready' && !renderer.getContext().isContextLost();
+    return !recoveryActive && graphicsState === 'ready' && !renderer.getContext().isContextLost();
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(stage.clientWidth, stage.clientHeight);
@@ -925,13 +937,14 @@ function startApp(): void {
     if (backupStatus) backupStatus.textContent = '';
     if (backupError) { backupError.hidden = true; backupError.textContent = ''; }
   }
-  backupButton?.addEventListener('click', () => {
+  function openBackupDialog(): void {
     if (!storageInitialized || !backupDialog || backupDialog.open) return;
     cancelActiveGesture();
     clearPreparedBackup();
     if (typeof backupDialog.showModal === 'function') backupDialog.showModal();
     else backupDialog.setAttribute('open', '');
-  });
+  }
+  backupButton?.addEventListener('click', openBackupDialog);
   document.querySelector<HTMLButtonElement>('#close-conflict-backup')?.addEventListener('click', () => {
     // close events can be delayed; cancel this preparation immediately.
     clearPreparedBackup();
@@ -952,14 +965,15 @@ function startApp(): void {
       try {
         await saveQueue.settled();
         const revision = saveQueue.revision;
-        const dirty = hasUnsavedChanges;
+        const meaningful = memoryHasMeaningfulState;
         const current = JSON.stringify(editor.exportHistory());
-        const backup = await readConflictBackup(dirty ? current : undefined);
+        const backup = await readConflictBackup(meaningful ? current : undefined);
+        const recoveryArchives = await listRecoveryArchives();
         if (generation !== backupGeneration || !backupDialog.open) return;
-        if (revision !== saveQueue.revision || dirty !== hasUnsavedChanges || current !== JSON.stringify(editor.exportHistory())) {
+        if (revision !== saveQueue.revision || meaningful !== memoryHasMeaningfulState || current !== JSON.stringify(editor.exportHistory())) {
           throw new Error('準備期間本頁髮型發生變更，請重試');
         }
-        const file = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+        const file = new Blob([JSON.stringify({ ...backup, recoveryArchives }, null, 2)], { type: 'application/json' });
         backupUrl = URL.createObjectURL(file);
         if (downloadBackup) { downloadBackup.href = backupUrl; downloadBackup.hidden = false; }
         if (backupStatus) backupStatus.textContent = '備份已準備好，請按「下載備份」。';
@@ -979,11 +993,137 @@ function startApp(): void {
     })();
   });
 
+  const recoveryDialog = document.querySelector<HTMLDialogElement>('#recovery-dialog');
+  const recoveryStatus = document.querySelector<HTMLElement>('#recovery-status');
+  const recoveryError = document.querySelector<HTMLElement>('#recovery-error');
+  const recoveryFieldset = document.querySelector<HTMLFieldSetElement>('#recovery-candidates');
+  let recoverySnapshot: ConflictBackup | undefined;
+  let recoveryCandidates: RecoveryCandidate[] = [];
+  let recoveryRevision = 0;
+  let recoveryEditorSnapshot = '';
+  let recoveryMeaningful = false;
+  function recoveryFailure(message: string): void {
+    if (recoveryStatus) recoveryStatus.textContent = '';
+    if (recoveryError) { recoveryError.textContent = message; recoveryError.hidden = false; }
+  }
+  function closeRecovery(): void {
+    if (recoveryBusy) return;
+    recoverySession += 1;
+    recoveryActive = false;
+    recoverySnapshot = undefined;
+    recoveryCandidates = [];
+    if (recoveryDialog?.open) {
+      if (typeof recoveryDialog.close === 'function') recoveryDialog.close();
+      else recoveryDialog.removeAttribute('open');
+    }
+    syncControls();
+    requestRender();
+  }
+  document.querySelector<HTMLButtonElement>('#cancel-recovery')?.addEventListener('click', closeRecovery);
+  recoveryDialog?.addEventListener('cancel', (event) => { event.preventDefault(); closeRecovery(); });
+  recoveryDialog?.addEventListener('close', () => { if (!recoveryDialog.open && recoveryActive && !recoveryBusy) closeRecovery(); });
+  document.querySelector<HTMLButtonElement>('#open-recovery')?.addEventListener('click', () => {
+    if (!backupDialog?.open || !recoveryDialog || !recoveryFieldset || recoveryActive || manualLoadInProgress) return;
+    clearPreparedBackup();
+    if (typeof backupDialog.close === 'function') backupDialog.close();
+    else backupDialog.removeAttribute('open');
+    cancelActiveGesture();
+    recoveryActive = true;
+    const session = ++recoverySession;
+    recoverySnapshot = undefined;
+    recoveryCandidates = [];
+    recoveryFieldset.replaceChildren();
+    recoveryFieldset.disabled = true;
+    if (recoveryStatus) recoveryStatus.textContent = '正在檢查可用版本…';
+    if (recoveryError) { recoveryError.hidden = true; recoveryError.textContent = ''; }
+    if (typeof recoveryDialog.showModal === 'function') recoveryDialog.showModal();
+    else recoveryDialog.setAttribute('open', '');
+    syncControls();
+    void (async () => {
+      try {
+        await saveQueue.settled();
+        const revision = saveQueue.revision;
+        const current = JSON.stringify(editor.exportHistory());
+        const meaningful = memoryHasMeaningfulState;
+        const snapshot = await readConflictBackup(meaningful ? current : undefined);
+        const archives = await listRecoveryArchives();
+        if (!recoveryActive || session !== recoverySession) return;
+        if (revision !== saveQueue.revision || current !== JSON.stringify(editor.exportHistory()) || meaningful !== memoryHasMeaningfulState) throw new Error('準備期間髮型已改變，請關閉後重新開啟。');
+        recoveryCandidates = enumerateRecoveryCandidates(snapshot, archives);
+        recoverySnapshot = snapshot;
+        recoveryRevision = revision;
+        recoveryEditorSnapshot = current;
+        recoveryMeaningful = meaningful;
+        for (const candidate of recoveryCandidates) {
+          const label = document.createElement('label');
+          const radio = document.createElement('input');
+          radio.type = 'radio'; radio.name = 'recovery-source'; radio.value = candidate.id;
+          const description = document.createElement('span');
+          const strands = candidate.strands.slice(0, 4).map((strand) => `${strand.id.slice(0, 24)}：${Math.round(strand.lengthMeters * 100)} cm／${strand.curlCount} 卷`).join('、');
+          description.textContent = `${candidate.label}｜${candidate.strandCount} 束｜${strands}${candidate.strands.length > 4 ? '…' : ''}｜Undo ${candidate.undoCount}／Redo ${candidate.redoCount}`;
+          radio.addEventListener('change', syncControls);
+          label.append(radio, description);
+          recoveryFieldset.append(label);
+        }
+        recoveryFieldset.disabled = recoveryCandidates.length === 0;
+        if (recoveryStatus) recoveryStatus.textContent = recoveryCandidates.length ? '請先選擇要還原的版本。' : '沒有可安全讀取的版本，原有資料未修改。';
+        syncControls();
+      } catch (error) {
+        if (recoveryActive && session === recoverySession) recoveryFailure(error instanceof Error ? error.message : '無法檢查存檔，資料未作修改。');
+      }
+    })();
+  });
+  document.querySelector<HTMLButtonElement>('#confirm-recovery')?.addEventListener('click', () => {
+    if (!recoveryActive || recoveryBusy || !recoverySnapshot || !recoveryFieldset || recoveryFieldset.disabled || graphicsState !== 'ready' || renderer.getContext().isContextLost()) return;
+    const id = document.querySelector<HTMLInputElement>('input[name="recovery-source"]:checked')?.value;
+    const candidate = recoveryCandidates.find((item) => item.id === id);
+    if (!candidate) return;
+    const memoryUnchanged = () => recoveryRevision === saveQueue.revision && recoveryEditorSnapshot === JSON.stringify(editor.exportHistory()) && recoveryMeaningful === memoryHasMeaningfulState;
+    if (!memoryUnchanged()) { recoveryFieldset.disabled = true; recoveryFailure('髮型已改變，請關閉後重新開啟。'); syncControls(); return; }
+    if (!window.confirm('還原會切換目前髮型。原有資料和本頁髮型會先保留為本機備份，繼續嗎？')) return;
+    if (!memoryUnchanged()) { recoveryFieldset.disabled = true; recoveryFailure('髮型已改變，請關閉後重新開啟。'); syncControls(); return; }
+    recoveryBusy = true;
+    recoveryFieldset.disabled = true;
+    syncControls();
+    void (async () => {
+      try {
+        const result = await resolveConflict(recoverySnapshot!, candidate.choice);
+        storageToken = { current: JSON.stringify(result.history), legacy: undefined, localGuard: result.guard };
+        if (result.legacyChanged || !legacySnapshotMatches(result.guard) || !memoryUnchanged()) {
+          protectLegacyConflict();
+          recoveryFailure('還原期間資料有變；原有資料已保留，儲存已暫停。請關閉後重新檢查。');
+          return;
+        }
+        editor = new HairEditor(result.history.current, result.history);
+        selectedId = undefined;
+        selectedStrandIds.clear();
+        memoryHasMeaningfulState = true;
+        hasUnsavedChanges = false;
+        storageProtected = false;
+        storageConflict = false;
+        clearStorageWarning();
+        recoveryBusy = false;
+        closeRecovery();
+        redraw();
+        appStatus.textContent = '已還原所選版本；原有資料保留於本機備份';
+      } catch (error) {
+        recoveryFailure(error instanceof Error ? `無法還原：${error.message}。請關閉後重新檢查。` : '無法還原，原有資料未改動。請關閉後重新檢查。');
+      } finally {
+        recoveryBusy = false;
+        syncControls();
+      }
+    })();
+  });
+
   const toolDrawer = document.querySelector<HTMLDialogElement>('#tool-drawer');
   // Context loss can become observable immediately before its event is delivered.
   // Do not accept an editing button click in that brief window either.
   document.addEventListener('click', (event) => {
     const control = event.target instanceof Element ? event.target.closest('button, input, select') : null;
+    if (recoveryActive) {
+      if (control && !control.closest('#recovery-dialog')) { event.preventDefault(); event.stopImmediatePropagation(); }
+      return;
+    }
     const safeDuringLoss = control?.id === 'save' || control?.id === 'backup-conflict' || Boolean(control?.closest('#backup-dialog'));
     if (control && !safeDuringLoss && !graphicsAvailable()) {
       event.preventDefault();
@@ -1010,6 +1150,7 @@ function startApp(): void {
     else toolDrawer.setAttribute('open', '');
   });
   document.querySelector<HTMLButtonElement>('#close-tools')?.addEventListener('click', () => toolDrawer?.close());
+  document.querySelector<HTMLButtonElement>('#manage-recovery')?.addEventListener('click', () => { toolDrawer?.close(); openBackupDialog(); });
   toolDrawer?.addEventListener('click', (event) => {
     if (event.target === toolDrawer) toolDrawer.close();
   });
@@ -1044,14 +1185,15 @@ function startApp(): void {
     appStatus.textContent = '已取消所有髮束選取';
   });
   document.querySelector<HTMLButtonElement>('#save')?.addEventListener('click', () => {
-    void persistState().then((saved) => { appStatus.textContent = saved ? '已儲存到本機瀏覽器' : '瀏覽器拒絕本機儲存'; });
+    void persistState(false).then((saved) => { appStatus.textContent = saved ? '已儲存到本機瀏覽器' : '瀏覽器拒絕本機儲存'; });
   });
-  let manualLoadInProgress = false;
   document.querySelector<HTMLButtonElement>('#load')?.addEventListener('click', () => {
     // A second read must not race a failed first read's protection state.
     if (manualLoadInProgress) return;
     manualLoadInProgress = true;
+    syncControls();
     const loadGraphicsGeneration = graphicsGeneration;
+    const loadRecoverySession = recoverySession;
     void (async () => {
       try {
         await saveQueue.settled();
@@ -1061,7 +1203,7 @@ function startApp(): void {
         }
         const revision = saveQueue.revision;
         const restored = await loadPersistedEditor();
-        if (graphicsGeneration !== loadGraphicsGeneration || !graphicsAvailable()) { appStatus.textContent = '畫面中斷，已取消讀取並保留目前髮型'; return; }
+        if (graphicsGeneration !== loadGraphicsGeneration || recoverySession !== loadRecoverySession || !graphicsAvailable()) { appStatus.textContent = '畫面中斷，已取消讀取並保留目前髮型'; return; }
         if (saveQueue.revision !== revision) { appStatus.textContent = '讀取期間髮型已改變，保留目前操作'; return; }
         if (!restored?.editor) { if (!storageProtected) appStatus.textContent = '沒有可讀取的有效儲存資料'; return; }
         if (!legacyGuardIsCurrent(restored.token.localGuard)) return;
@@ -1069,6 +1211,7 @@ function startApp(): void {
         storageConflict = false;
         hasUnsavedChanges = false;
         editor = restored.editor;
+        memoryHasMeaningfulState = true;
         // Clear protection only after a validated snapshot has been accepted and
         // its matching storage token installed; rejected reads stay protected.
         storageProtected = false;
@@ -1077,6 +1220,7 @@ function startApp(): void {
         appStatus.textContent = '已讀取本機儲存與操作歷史';
       } finally {
         manualLoadInProgress = false;
+        syncControls();
       }
     })();
   });
@@ -1115,6 +1259,7 @@ function startApp(): void {
     storageToken = restored.token;
     if (!restored.editor || saveQueue.revision !== initialRevision) return;
     editor = restored.editor;
+    memoryHasMeaningfulState = true;
     redraw();
     appStatus.textContent = '已自動讀取本機儲存與操作歷史';
   }).finally(() => {
