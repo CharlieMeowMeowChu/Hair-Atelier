@@ -25,6 +25,7 @@ import { canRenderHistory } from './runtime-budget';
 import { monitorOfflineStatus } from './offline-status';
 import { readConflictBackup, type ConflictBackup } from './conflict-backup';
 import { enumerateRecoveryCandidates, listRecoveryArchives, resolveConflict, type RecoveryCandidate } from './conflict-recovery';
+import { enableStartupBackup } from './startup-backup';
 
 function startApp(): void {
   const stage = document.querySelector<HTMLElement>('#stage');
@@ -233,7 +234,7 @@ function startApp(): void {
     renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   } catch {
     appStatus.textContent = '3D 畫面暫時無法啟動';
-    if (contextWarningText) contextWarningText.textContent = '3D 畫面暫時無法啟動，可以重新載入再試。本次啟動沒有改寫本機存檔。';
+    if (contextWarningText) contextWarningText.textContent = '3D 畫面暫時無法啟動，可以重新載入再試；亦可按「處理存檔」下載本機備份。本次啟動沒有改寫本機存檔。';
     if (contextWarning) contextWarning.hidden = false;
     const retry = document.querySelector<HTMLButtonElement>('#retry-graphics');
     if (retry) {
@@ -241,6 +242,7 @@ function startApp(): void {
       retry.hidden = false;
       retry.addEventListener('click', () => window.location.reload());
     }
+    enableStartupBackup();
     return;
   }
   function graphicsAvailable(): boolean {
