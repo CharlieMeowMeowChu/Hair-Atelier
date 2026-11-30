@@ -6,7 +6,7 @@
 
 | 檢查 | 結果 | 證據 |
 |---|---|---|
-| Core／手勢／效能單元測試 | PASS | Vitest：26 test files、155 tests passed；包括局部 Cut、可調留髮長度電剪、Curl→Cut ≤0.5 mm、Grow 保捲、Undo/Redo、PickProxy 及 ConstraintGraph。新增 W04 Rest arc tests：不同 base／梳髮／分界／側撥下數值 Rest length 對 stored length 誤差 ≤0.05 mm、unit-speed helix、curl 邊界位置／切線連續、Curl→Cut 保留採樣點、局部 curl＋自由尾 Cut→Grow 完整恢復、v1 current／undo／redo 全部遷移至 v2，以及壞 v2 座標拒絕；另有 rendered-line segment→Rest arc `s` 插值、端點 clamp、退化段與最小 ribbon 幾何測試。 |
+| Core／手勢／效能單元測試 | PASS | Vitest：27 test files、157 tests passed；包括局部 Cut、可調留髮長度電剪、Curl→Cut ≤0.5 mm、Grow 保捲、Undo/Redo、PickProxy 及 ConstraintGraph。新增 W04 Rest arc tests：不同 base／梳髮／分界／側撥下數值 Rest length 對 stored length 誤差 ≤0.05 mm、unit-speed helix、curl 邊界位置／切線連續、Curl→Cut 保留採樣點、局部 curl＋自由尾 Cut→Grow 完整恢復、v1 current／undo／redo 全部遷移至 v2，以及壞 v2 座標拒絕；另有 rendered-line segment→Rest arc `s` 插值、端點 clamp、退化段與最小 ribbon 幾何測試。 |
 | Dependency audit | PASS | 2026-10-30：`npm audit --json`（production 與 development dependencies）回報 0 vulnerabilities；唯一 runtime dependency 為 `three@0.180.0`，套件宣告 MIT license。Vitest 已升至 5.0.5 以移除舊測試鏈的漏洞。 |
 | TypeScript typecheck | PASS | `tsc -b` exit 0 |
 | PWA shell 檢查 | PASS | `node Tools/check_pwa.mjs` 驗證 manifest、icon、HTML 引用及 Service Worker 檔案 |
@@ -52,6 +52,7 @@
 | 衝突存檔備份下載 | PASS | 桌面 Chromium 在隔離 profile 中實際下載 JSON，核對新版／舊版原文、來源標記及本頁未儲存歷史；取消、讀取期間舊鍵變更、不支援資料類型和關閉重開的競態均不會改寫原資料。430×932 下入口及 modal 觸控尺寸通過；不代表 Safari 真機下載已驗證。 |
 | 衝突存檔選擇及還原 | PASS | 桌面 Chromium 驗證玩家明確選取、取消、本頁與已保留版本、真實下載的備份、重載後 Undo／Redo、跨分頁修改及交易失敗回滾；IDB 交易先保存原資料再套用所選版本。未測 Safari 真機。 |
 | 複雜髮型增長保護 | PASS | 對已可讀取且接近安全運算預算的 1,000 捲段髮束，桌面 Chromium 實際觸發增長：不安全的候選操作被拒，存檔原文、髮型及 Undo／Redo 保留；即場及重載後均可 Undo／Redo，一般增長亦通過。單元測試包括完整 20＋20 步歷史與無效資料拒絕。此為原型安全保護，並非最終髮長或裝置效能驗收。 |
+| 20 條導引束組合 | PASS | 合成 20 個 stable ID 的資料測試逐束驗證局部剪髮，並核對捲→剪→增長、髮根、其他 19 束、保留區 101 個 Rest 採樣點及 Undo／Redo。隔離桌面 Chromium 中 20 束均完成幾何重建且無安全隱藏警告；對前景目標實際操作捲→剪→增長、比較其他束及髮根、執行 Undo／Redo、重載及明確 Save／Load，保留區最大偏差為 0 mm；同一視窗下去除暫態 overlay 後，重載前後畫面 PNG 完全一致。此合成測試不證明所有髮束同時可見、貼合真人頭皮、全頭髮量或指定裝置效能；Safari 真機與完整 Gate 2 未驗收。 |
 | 滿容量歷史讀寫 | PASS | 原本已接受的 20 筆 Undo＋20 筆 Redo 可完整搬移、序列化與讀回；單元測試逐步遍歷 40 個狀態並還原，亦驗證一般新編輯維持 20 步限制。桌面 Chromium 以 IndexedDB 驗證 Undo、重載及 Redo 後 40 筆快照一致；並非 Safari 真機測試。 |
 | WebGL 中斷與恢復 | PASS | 桌面 Chromium 以 `WEBGL_lose_context` 實際觸發中斷／恢復；驗證未完成手勢取消、其他編輯鎖定、中斷期間可儲存、髮型與歷史保留、重新渲染後操作及 Undo，並測試啟動及手動讀檔時中斷。只改顯示及輸入保護層，沒有改 HairState。Safari 真機未測。 |
 | WebGL 初次啟動失敗 | PASS | 桌面 Chromium 分別模擬建立 WebGL 返回 null 與拋錯，顯示重新載入及唯讀備份入口，編輯／還原保持停用；測試 430×932 畫面觸控位置、實際下載 JSON 與存檔／舊資料／備份逐項一致、讀取錯誤及關閉重開競態均保護原資料，重新載入後亦可讀回髮型。此為本機模擬，Safari 真機未測。 |
@@ -117,6 +118,7 @@ npm run check:offline-upgrade
 npm run check:context-browser
 npm run check:multitouch-browser
 npm run check:compact-viewport
+npm run check:twenty-guides
 npm run check:startup-browser
 npm run check:startup-backup
 npm run check:growth-budget

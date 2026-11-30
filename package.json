@@ -15,6 +15,7 @@
     "check:bundle": "node Tools/check_bundle.mjs",
     "check:browser": "node Tools/browser_smoke.mjs",
     "check:compact-viewport": "node Tools/compact-viewport-smoke.mjs",
+    "check:twenty-guides": "node Tools/twenty-guides-smoke.mjs",
     "check:offline-build": "node Tools/check_offline_build.mjs",
     "check:offline-browser": "node Tools/first-visit-offline-smoke.mjs",
     "check:offline-upgrade": "node Tools/service-worker-update-smoke.mjs",
