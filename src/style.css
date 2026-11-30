@@ -1,13 +1,13 @@
 :root { color: #fff8ff; background: #17141f; font-family: ui-rounded, -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif; }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100dvh; }
-main { height: 100dvh; max-width: 680px; margin: auto; padding: max(env(safe-area-inset-top), 12px) 14px max(env(safe-area-inset-bottom), 14px); display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+main { height: 100dvh; max-width: 680px; margin: auto; padding: max(env(safe-area-inset-top), 12px) 14px max(env(safe-area-inset-bottom), 14px); display: flex; flex-direction: column; gap: 8px; overflow-x: hidden; overflow-y: auto; }
 header { padding: 2px 4px 0; flex: none; }
 .eyebrow { margin: 0 0 4px; color: #ffc6d5; font-size: .62rem; font-weight: 800; letter-spacing: .12em; }
 h1 { margin: 0; font-size: clamp(1.35rem, 5.2vw, 2.35rem); letter-spacing: -.04em; }
 #status { min-height: 1.2em; margin: 5px 0 0; color: #d5cadc; font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #storage-warning, #render-warning { margin: 4px 0 0; color: #ffb6b6; font-size: .75rem; }
-#stage { position: relative; flex: 1 1 auto; min-height: clamp(190px, 34dvh, 400px); overflow: hidden; border: 1px solid #493f51; border-radius: 20px; touch-action: none; box-shadow: 0 18px 50px #0008; }
+#stage { position: relative; flex: 1 1 auto; min-height: clamp(128px, 24dvh, 400px); overflow: hidden; border: 1px solid #493f51; border-radius: 20px; touch-action: none; box-shadow: 0 18px 50px #0008; }
 #context-warning:not([hidden]) { position: absolute; z-index: 2; top: 12px; left: 12px; right: 12px; margin: 0; padding: 10px; border-radius: 10px; color: #fff8ff; background: #4b2635ed; font-size: .8rem; pointer-events: none; }
 #offline-status { position: absolute; z-index: 1; top: 10px; left: 10px; right: 10px; margin: 0; padding: 5px 8px; border-radius: 8px; color: #f6eaf3; background: #17141fdb; font-size: .7rem; pointer-events: none; }
 #context-warning:not([hidden]) ~ #offline-status { visibility: hidden; }
