@@ -26,6 +26,7 @@ import { monitorOfflineStatus } from './offline-status';
 import { readConflictBackup, type ConflictBackup } from './conflict-backup';
 import { enumerateRecoveryCandidates, listRecoveryArchives, resolveConflict, type RecoveryCandidate } from './conflict-recovery';
 import { enableStartupBackup } from './startup-backup';
+import { applySafeEdit } from './safe-edit';
 
 function startApp(): void {
   const stage = document.querySelector<HTMLElement>('#stage');
@@ -225,6 +226,16 @@ function startApp(): void {
     return persistEditorHistory(editor);
   }
   let editor = new HairEditor(createDemoHairState());
+  function applyEdit<T>(operation: (candidate: HairEditor) => T, changed: (result: T) => boolean): T | undefined {
+    const attempt = applySafeEdit(editor, operation, changed);
+    if (!attempt.accepted) {
+      appStatus.textContent = '髮型太複雜，暫時無法安全執行此操作；原髮型已保留';
+      requestRender();
+      return undefined;
+    }
+    editor = attempt.editor;
+    return attempt.result;
+  }
   const scene = new Scene();
   scene.background = new Color('#211c29');
   const camera = new PerspectiveCamera(35, 1, 0.01, 10);
@@ -644,14 +655,16 @@ function startApp(): void {
       redraw();
       appStatus.textContent = `已選取 ${[...selectedStrandIds].join('、') || '無髮束'}`;
     } else if (tool === 'grow' && hit) {
-      const result = editor.growBy(hit.id, 0.05);
+      const result = applyEdit((candidate) => candidate.growBy(hit.id, 0.05), (edit) => edit.changed);
+      if (result === undefined) return;
       if (result.changed) persistState();
       redraw();
       appStatus.textContent = growthMessage(result);
     } else if (tool === 'tuck' && hit) {
       const strand = editor.exportState().strands.find((item) => item.id === hit.id);
       const side = strand && strand.root[0] < 0 ? 'left' : 'right';
-      const result = editor.tuckBehindEar(hit.id, side);
+      const result = applyEdit((candidate) => candidate.tuckBehindEar(hit.id, side), (edit) => edit.changed);
+      if (result === undefined) return;
       if (result.changed) persistState();
       redraw();
       appStatus.textContent = result.changed ? `已將 ${hit.id} 夾到${side === 'left' ? '左' : '右'}耳後` : '此髮束已在指定耳後';
@@ -667,9 +680,10 @@ function startApp(): void {
         requestRender();
         return;
       }
-      const results = editor.tieStrands(targetIds, {
+      const results = applyEdit((candidate) => candidate.tieStrands(targetIds, {
         ...tie,
-      });
+      }), (edits) => edits.length > 0);
+      if (results === undefined) return;
       if (results.length > 0) persistState();
       redraw();
       appStatus.textContent = results.length > 0 ? `已將 ${results.length} 束髮綁成${height === 'high' ? '高' : '低'}馬尾` : '髮束已綁定或長度不足';
@@ -682,7 +696,8 @@ function startApp(): void {
         requestRender();
         return;
       }
-      const results = editor.tieStrands(targetIds, tie);
+      const results = applyEdit((candidate) => candidate.tieStrands(targetIds, tie), (edits) => edits.length > 0);
+      if (results === undefined) return;
       if (results.length > 0) persistState();
       redraw();
       appStatus.textContent = results.length > 0 ? '已將上半部髮束綁成公主頭' : '上半部髮束已綁定或長度不足';
@@ -711,7 +726,8 @@ function startApp(): void {
         requestRender();
         return;
       }
-      const results = editor.tieGroups(groups);
+      const results = applyEdit((candidate) => candidate.tieGroups(groups), (edits) => edits.length > 0);
+      if (results === undefined) return;
       if (results.length > 0) persistState();
       redraw();
       appStatus.textContent = results.length > 0
@@ -734,13 +750,15 @@ function startApp(): void {
         requestRender();
         return;
       }
-      const results = editor.braidStrands(selected, braid);
+      const results = applyEdit((candidate) => candidate.braidStrands(selected, braid), (edits) => edits.length > 0);
+      if (results === undefined) return;
       if (results.length > 0) persistState();
       redraw();
       appStatus.textContent = results.length > 0 ? `已以 ${selected.join('、')} 建立三股辮路徑` : '需要三束未編髮或髮束長度不足';
     } else if (tool === 'sweep' && hit) {
       const side = document.querySelector<HTMLSelectElement>('#sweep-side')?.value === 'right' ? 'right' : 'left';
-      const results = editor.sweepToSide(side);
+      const results = applyEdit((candidate) => candidate.sweepToSide(side), (edits) => edits.length > 0);
+      if (results === undefined) return;
       if (results.length > 0) persistState();
       redraw();
       appStatus.textContent = results.length > 0 ? `已將 ${results.length} 束髮撥向${side === 'left' ? '左' : '右'}側` : '髮束已在指定側';
@@ -862,7 +880,8 @@ function startApp(): void {
       const targets = [...gesture.cuts].map(([strandId, arcLengthMeters]) => ({ strandId, arcLengthMeters }));
       const blocked = targets.map((target) => assessActionIntent(editor.exportState(), { type: 'cut', strandId: target.strandId, atS: target.arcLengthMeters }))
         .find((assessment) => assessment.decision !== 'Allowed');
-      const results = editor.cutManyAt(targets);
+      const results = applyEdit((candidate) => candidate.cutManyAt(targets), (edits) => edits.length > 0);
+      if (results === undefined) return;
       if (results.length > 0) persistState();
       redraw();
       appStatus.textContent = results.length > 0
@@ -874,7 +893,8 @@ function startApp(): void {
       const targetIds = [...gesture.clippedIds];
       const blocked = targetIds.map((strandId) => assessActionIntent(editor.exportState(), { type: 'cut', strandId, atS: guard }))
         .find((assessment) => assessment.decision !== 'Allowed');
-      const results = editor.clipManyAt(targetIds, guard);
+      const results = applyEdit((candidate) => candidate.clipManyAt(targetIds, guard), (edits) => edits.length > 0);
+      if (results === undefined) return;
       if (results.length > 0) persistState();
       redraw();
       appStatus.textContent = results.length > 0
@@ -892,17 +912,20 @@ function startApp(): void {
         appStatus.textContent = '未能選取可捲曲的範圍';
         return;
       }
-      const result = editor.curlRange(strand.id, { ...interval, radius: 0.025, pitch: 0.08, phase: 0.3, direction });
+      const result = applyEdit((candidate) => candidate.curlRange(strand.id, { ...interval, radius: 0.025, pitch: 0.08, phase: 0.3, direction }), (edit) => edit.changed);
+      if (result === undefined) return;
       if (result.changed) persistState();
       redraw();
       appStatus.textContent = result.changed ? `已捲曲 ${strand.id} 的 ${Math.round(interval.startS * 100)} 至 ${Math.round(interval.endS * 100)} cm` : result.reason ?? '未能建立捲曲';
     }
     if (tool === 'comb' && gesture.hit && gesture.combStart) {
-      const result = editor.combBy(gesture.hit.id, [
-        (event.clientX - gesture.combStart.x) * 0.0025,
+      const combStart = gesture.combStart;
+      const result = applyEdit((candidate) => candidate.combBy(gesture.hit!.id, [
+        (event.clientX - combStart.x) * 0.0025,
         0,
-        -(event.clientY - gesture.combStart.y) * 0.0025,
-      ]);
+        -(event.clientY - combStart.y) * 0.0025,
+      ]), (edit) => edit.changed);
+      if (result === undefined) return;
       if (result.changed) persistState();
       redraw();
       appStatus.textContent = result.changed ? `已向指定方向撥動 ${gesture.hit.id}` : result.reason ?? '梳子未產生有效位移';
@@ -910,7 +933,8 @@ function startApp(): void {
     if (tool === 'part' && gesture.combStart && gesture.hasDragged) {
       const rect = renderer.domElement.getBoundingClientRect();
       const partingX = MathUtils.clamp(((event.clientX - rect.left) / rect.width - 0.5) * 0.3, -0.15, 0.15);
-      const result = editor.setParting(partingX);
+      const result = applyEdit((candidate) => candidate.setParting(partingX), (edit) => edit.changed);
+      if (result === undefined) return;
       if (result.changed) persistState();
       redraw();
       appStatus.textContent = result.changed ? `已移動分界至 ${Math.round(partingX * 100)} cm` : '分界位置未改變';
@@ -1227,7 +1251,8 @@ function startApp(): void {
     })();
   });
   document.querySelector<HTMLButtonElement>('#reset')?.addEventListener('click', () => {
-    const changed = editor.resetTo(createDemoHairState());
+    const changed = applyEdit((candidate) => candidate.resetTo(createDemoHairState()), (result) => result);
+    if (changed === undefined) return;
     selectedStrandIds.clear();
     selectedId = undefined;
     if (changed) persistState();

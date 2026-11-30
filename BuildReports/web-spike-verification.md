@@ -1,12 +1,12 @@
 # Web Core Spike 驗證紀錄
 
-最新驗證：2026-11-29（香港）。分支：`phase0/environment-readiness`。
+最新驗證：2026-11-30（香港）。分支：`phase0/environment-readiness`。
 
 ## 已通過
 
 | 檢查 | 結果 | 證據 |
 |---|---|---|
-| Core／手勢／效能單元測試 | PASS | Vitest：24 test files、144 tests passed；包括局部 Cut、可調留髮長度電剪、Curl→Cut ≤0.5 mm、Grow 保捲、Undo/Redo、PickProxy 及 ConstraintGraph。新增 W04 Rest arc tests：不同 base／梳髮／分界／側撥下數值 Rest length 對 stored length 誤差 ≤0.05 mm、unit-speed helix、curl 邊界位置／切線連續、Curl→Cut 保留採樣點、局部 curl＋自由尾 Cut→Grow 完整恢復、v1 current／undo／redo 全部遷移至 v2，以及壞 v2 座標拒絕；另有 rendered-line segment→Rest arc `s` 插值、端點 clamp、退化段與最小 ribbon 幾何測試。 |
+| Core／手勢／效能單元測試 | PASS | Vitest：25 test files、148 tests passed；包括局部 Cut、可調留髮長度電剪、Curl→Cut ≤0.5 mm、Grow 保捲、Undo/Redo、PickProxy 及 ConstraintGraph。新增 W04 Rest arc tests：不同 base／梳髮／分界／側撥下數值 Rest length 對 stored length 誤差 ≤0.05 mm、unit-speed helix、curl 邊界位置／切線連續、Curl→Cut 保留採樣點、局部 curl＋自由尾 Cut→Grow 完整恢復、v1 current／undo／redo 全部遷移至 v2，以及壞 v2 座標拒絕；另有 rendered-line segment→Rest arc `s` 插值、端點 clamp、退化段與最小 ribbon 幾何測試。 |
 | Dependency audit | PASS | 2026-10-30：`npm audit --json`（production 與 development dependencies）回報 0 vulnerabilities；唯一 runtime dependency 為 `three@0.180.0`，套件宣告 MIT license。Vitest 已升至 5.0.5 以移除舊測試鏈的漏洞。 |
 | TypeScript typecheck | PASS | `tsc -b` exit 0 |
 | PWA shell 檢查 | PASS | `node Tools/check_pwa.mjs` 驗證 manifest、icon、HTML 引用及 Service Worker 檔案 |
@@ -50,6 +50,7 @@
 | 舊版 localStorage 與新版存檔衝突 | PASS | 隔離 Chromium 驗證舊頁於遷移前、提交期間、遷移後及新版關閉期間修改舊鍵時，可偵測並保護資料；重載／手動讀取不會靜默解除衝突保護。亦測試較高優先鍵新增、來源標記損壞及值為 undefined、缺少 crypto.subtle 時的精確本機備援；並非 Safari 或實際區網 HTTP 真機測試。 |
 | 衝突存檔備份下載 | PASS | 桌面 Chromium 在隔離 profile 中實際下載 JSON，核對新版／舊版原文、來源標記及本頁未儲存歷史；取消、讀取期間舊鍵變更、不支援資料類型和關閉重開的競態均不會改寫原資料。430×932 下入口及 modal 觸控尺寸通過；不代表 Safari 真機下載已驗證。 |
 | 衝突存檔選擇及還原 | PASS | 桌面 Chromium 驗證玩家明確選取、取消、本頁與已保留版本、真實下載的備份、重載後 Undo／Redo、跨分頁修改及交易失敗回滾；IDB 交易先保存原資料再套用所選版本。未測 Safari 真機。 |
+| 複雜髮型增長保護 | PASS | 對已可讀取且接近安全運算預算的 1,000 捲段髮束，桌面 Chromium 實際觸發增長：不安全的候選操作被拒，存檔原文、髮型及 Undo／Redo 保留；即場及重載後均可 Undo／Redo，一般增長亦通過。單元測試包括完整 20＋20 步歷史與無效資料拒絕。此為原型安全保護，並非最終髮長或裝置效能驗收。 |
 | 滿容量歷史讀寫 | PASS | 原本已接受的 20 筆 Undo＋20 筆 Redo 可完整搬移、序列化與讀回；單元測試逐步遍歷 40 個狀態並還原，亦驗證一般新編輯維持 20 步限制。桌面 Chromium 以 IndexedDB 驗證 Undo、重載及 Redo 後 40 筆快照一致；並非 Safari 真機測試。 |
 | WebGL 中斷與恢復 | PASS | 桌面 Chromium 以 `WEBGL_lose_context` 實際觸發中斷／恢復；驗證未完成手勢取消、其他編輯鎖定、中斷期間可儲存、髮型與歷史保留、重新渲染後操作及 Undo，並測試啟動及手動讀檔時中斷。只改顯示及輸入保護層，沒有改 HairState。Safari 真機未測。 |
 | WebGL 初次啟動失敗 | PASS | 桌面 Chromium 分別模擬建立 WebGL 返回 null 與拋錯，顯示重新載入及唯讀備份入口，編輯／還原保持停用；測試 430×932 畫面觸控位置、實際下載 JSON 與存檔／舊資料／備份逐項一致、讀取錯誤及關閉重開競態均保護原資料，重新載入後亦可讀回髮型。此為本機模擬，Safari 真機未測。 |
@@ -72,7 +73,7 @@
 - 接縫組合回歸：在實際示範髮束 D 使用指定捲曲參數，增長至 0.44 m 後出現 0.42 m 接縫；於接縫前、接縫及接縫後剪髮，再增長、序列化／讀取 history、Undo／Redo，對應髮片幾何逐元素一致，剪前／剪後三角面亦通過橢球碰撞檢查。這是程式化參數與 history 序列化測試，並非 iPhone 實測或本案例的 IndexedDB 操作測試。
 - 桌面 Chromium 以 IndexedDB 注入髮根位於頭內的有效存檔：顯示警示且手機尺寸不超出畫面，無法安全顯示的髮束不能以指標命中，正常髮束對照可命中；明確儲存後原 history 未改，載入正常存檔後警示消失。此為本機模擬，並非 Safari 真機驗收。
 - 已修正存檔端點容差不一致：曲線與增長以暫態有效區間處理 schema 接受的 1 nm 內重疊／越界，不因讀取或顯示改寫舊數據；測試涵蓋末段續捲、原本直尾、極短重疊段、可見髮片、存讀及 Undo／Redo。若極端退化數值無法穩定求出續接方向，會拒絕該次增長並保留資料。
-- 待修正：數值重現顯示，含 1,000 個合法局部捲段的 0.4 m 複雜髮束起初符合 render budget，連續增長至 2 m 後可超過安全預算，但目前仍可能被儲存，重開時則無法安全顯示；此為極端構造資料，不代表一般操作頻率。需要在編輯提交前檢查完整 history 的安全預算，並驗證資料及 Undo／Redo 保護。
+- 新增髮型操作會先在獨立副本執行並檢查新狀態；超出目前原型安全預算或不符合存檔格式時會拒絕並保留原有資料。既有已驗證的 Undo／Redo 歷史不被丟棄。每次編輯須複製歷史及驗證新狀態，指定 iPhone／iPad 的延遲與記憶體成本仍未量測；此保護不是最終產品髮型複雜度標準。
 - 已修正容差內重疊紀錄重捲後可能無法讀回，以及未選中捲段被誤改方向的問題；重捲依有效區間判斷，保留其他原始紀錄的順序並在提交前驗證資料。若無法安全保留重疊紀錄，該次操作會顯示原因並保留原髮型；此特殊情況尚未支援成功重捲。
 - 瀏覽器若沒有恢復 WebGL，或渲染因其他原因拋錯，畫面維持提示並暫停編輯，仍可嘗試儲存；首次建立 WebGLRenderer 失敗時可重新載入或唯讀下載本機備份，能否重新載入成功取決於瀏覽器及裝置；之後其他初始化步驟拋錯未在此回歸範圍內。指定 iPhone／iPad 的中斷恢復未測。
 - 從既有 20＋20 步歷史移動出單側超過 20 筆的 v4 存檔後，舊版程式可能無法讀取並會啟用存檔保護；一般跨分頁寫入衝突已在桌面測試，這個特定情況尚未以新舊程式同時開啟實測。
@@ -114,6 +115,7 @@ npm run check:context-browser
 npm run check:multitouch-browser
 npm run check:startup-browser
 npm run check:startup-backup
+npm run check:growth-budget
 ```
 
 本機 Node 單束重建基準（結果受機器負載影響）：
