@@ -8,8 +8,7 @@ export function applySafeEdit<T>(
   operation: (candidate: HairEditor) => T,
   changed: (result: T) => boolean,
 ): { accepted: true; editor: HairEditor; result: T } | { accepted: false; editor: HairEditor } {
-  const history = editor.exportHistory();
-  const candidate = new HairEditor(history.current, history);
+  const candidate = editor.forkForEdit();
   const result = operation(candidate);
   if (!changed(result)) return { accepted: true, editor, result };
   const state = candidate.exportState();

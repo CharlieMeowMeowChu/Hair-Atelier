@@ -393,6 +393,17 @@ export class HairEditor {
       redo: this.redoStack.map(copyState),
     };
   }
+  /**
+   * New edits replace state instead of mutating it. History snapshots are
+   * private, copied on entry and never exposed directly, so a fork can share
+   * the snapshots while keeping its current state and stack arrays separate.
+   */
+  public forkForEdit(): HairEditor {
+    const fork = new HairEditor(this.state);
+    fork.undoStack = this.undoStack.slice();
+    fork.redoStack = this.redoStack.slice();
+    return fork;
+  }
   public get canUndo(): boolean { return this.undoStack.length > 0; }
   public get canRedo(): boolean { return this.redoStack.length > 0; }
 
@@ -519,9 +530,10 @@ export class HairEditor {
     for (const group of groups) {
       const { tie } = group;
       if (!tie.id || !tie.anchor.every(Number.isFinite) || !Number.isFinite(tie.gatherS) || tie.gatherS <= 0) return [];
+      const ownedTie = structuredClone(tie);
       for (const strandId of group.strandIds) {
         if (assignment.has(strandId)) return [];
-        assignment.set(strandId, tie);
+        assignment.set(strandId, ownedTie);
       }
     }
     if (groups.some((group) => assessActionIntent(this.state, { type: 'tie', strandIds: group.strandIds, tie: group.tie }).decision !== 'Allowed')) return [];
@@ -548,13 +560,14 @@ export class HairEditor {
     const eligible = strandIds.map((id) => this.state.strands.find((strand) => strand.id === id)).filter((strand): strand is GuideStrand =>
       Boolean(strand) && strand!.length > braid.endS && strand!.braid?.id !== braid.id);
     if (eligible.length !== 3) return [];
+    const ownedBraid = structuredClone(braid);
     this.saveUndo();
     const indexById = new Map(strandIds.map((id, index) => [id, index as 0 | 1 | 2]));
     this.state = {
       ...this.state,
       strands: this.state.strands.map((strand) => {
         const index = indexById.get(strand.id);
-        return index === undefined ? strand : { ...strand, braid: { ...braid, index } };
+        return index === undefined ? strand : { ...strand, braid: { ...ownedBraid, index } };
       }),
     };
     return eligible.map((strand) => ({ changed: true, strandId: strand.id, oldLength: strand.length, newLength: strand.length }));

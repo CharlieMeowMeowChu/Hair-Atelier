@@ -6,7 +6,7 @@
 
 | 檢查 | 結果 | 證據 |
 |---|---|---|
-| Core／手勢／效能單元測試 | PASS | Vitest：25 test files、148 tests passed；包括局部 Cut、可調留髮長度電剪、Curl→Cut ≤0.5 mm、Grow 保捲、Undo/Redo、PickProxy 及 ConstraintGraph。新增 W04 Rest arc tests：不同 base／梳髮／分界／側撥下數值 Rest length 對 stored length 誤差 ≤0.05 mm、unit-speed helix、curl 邊界位置／切線連續、Curl→Cut 保留採樣點、局部 curl＋自由尾 Cut→Grow 完整恢復、v1 current／undo／redo 全部遷移至 v2，以及壞 v2 座標拒絕；另有 rendered-line segment→Rest arc `s` 插值、端點 clamp、退化段與最小 ribbon 幾何測試。 |
+| Core／手勢／效能單元測試 | PASS | Vitest：26 test files、155 tests passed；包括局部 Cut、可調留髮長度電剪、Curl→Cut ≤0.5 mm、Grow 保捲、Undo/Redo、PickProxy 及 ConstraintGraph。新增 W04 Rest arc tests：不同 base／梳髮／分界／側撥下數值 Rest length 對 stored length 誤差 ≤0.05 mm、unit-speed helix、curl 邊界位置／切線連續、Curl→Cut 保留採樣點、局部 curl＋自由尾 Cut→Grow 完整恢復、v1 current／undo／redo 全部遷移至 v2，以及壞 v2 座標拒絕；另有 rendered-line segment→Rest arc `s` 插值、端點 clamp、退化段與最小 ribbon 幾何測試。 |
 | Dependency audit | PASS | 2026-10-30：`npm audit --json`（production 與 development dependencies）回報 0 vulnerabilities；唯一 runtime dependency 為 `three@0.180.0`，套件宣告 MIT license。Vitest 已升至 5.0.5 以移除舊測試鏈的漏洞。 |
 | TypeScript typecheck | PASS | `tsc -b` exit 0 |
 | PWA shell 檢查 | PASS | `node Tools/check_pwa.mjs` 驗證 manifest、icon、HTML 引用及 Service Worker 檔案 |
@@ -74,7 +74,8 @@
 - 接縫組合回歸：在實際示範髮束 D 使用指定捲曲參數，增長至 0.44 m 後出現 0.42 m 接縫；於接縫前、接縫及接縫後剪髮，再增長、序列化／讀取 history、Undo／Redo，對應髮片幾何逐元素一致，剪前／剪後三角面亦通過橢球碰撞檢查。這是程式化參數與 history 序列化測試，並非 iPhone 實測或本案例的 IndexedDB 操作測試。
 - 桌面 Chromium 以 IndexedDB 注入髮根位於頭內的有效存檔：顯示警示且手機尺寸不超出畫面，無法安全顯示的髮束不能以指標命中，正常髮束對照可命中；明確儲存後原 history 未改，載入正常存檔後警示消失。此為本機模擬，並非 Safari 真機驗收。
 - 已修正存檔端點容差不一致：曲線與增長以暫態有效區間處理 schema 接受的 1 nm 內重疊／越界，不因讀取或顯示改寫舊數據；測試涵蓋末段續捲、原本直尾、極短重疊段、可見髮片、存讀及 Undo／Redo。若極端退化數值無法穩定求出續接方向，會拒絕該次增長並保留資料。
-- 新增髮型操作會先在獨立副本執行並檢查新狀態；超出目前原型安全預算或不符合存檔格式時會拒絕並保留原有資料。既有已驗證的 Undo／Redo 歷史不被丟棄。每次編輯須複製歷史及驗證新狀態，指定 iPhone／iPad 的延遲與記憶體成本仍未量測；此保護不是最終產品髮型複雜度標準。
+- 新增髮型操作會先在獨立副本執行並檢查新狀態；超出目前原型安全預算或不符合存檔格式時會拒絕並保留原有資料。既有已驗證的 Undo／Redo 歷史不被丟棄。編輯候選保留獨立狀態及歷史陣列，已保存的私有歷史快照共用；測試涵蓋兩份 editor 分別編輯／Undo／Redo、失敗與外部資料隔離。仍須驗證新狀態，指定 iPhone／iPad 的延遲與記憶體成本未量測；此保護不是最終產品髮型複雜度標準。
+- 本機 Node 24.22.3 的合成壓力基準（1,000 個捲段、4 束、20 Undo＋20 Redo，各預熱 5 次、量測 20 次）：候選剪髮中位數約 93.87→8.99 ms，無變更操作約 81.58→0.92 ms；分別在修改前 commit `9eb4a20` 與修改後量測。資料與歷史均為合成，結果受機器負載影響，不含儲存或網格重建，不代表瀏覽器／真機效能。此環境 Node 版本與專案鎖定的 24.19.0 不同，測試與 build 均在 24.22.3 執行。
 - 已修正容差內重疊紀錄重捲後可能無法讀回，以及未選中捲段被誤改方向的問題；重捲依有效區間判斷，保留其他原始紀錄的順序並在提交前驗證資料。若無法安全保留重疊紀錄，該次操作會顯示原因並保留原髮型；此特殊情況尚未支援成功重捲。
 - 瀏覽器若沒有恢復 WebGL，或渲染因其他原因拋錯，畫面維持提示並暫停編輯，仍可嘗試儲存；首次建立 WebGLRenderer 失敗時可重新載入或唯讀下載本機備份，能否重新載入成功取決於瀏覽器及裝置；之後其他初始化步驟拋錯未在此回歸範圍內。指定 iPhone／iPad 的中斷恢復未測。
 - 從既有 20＋20 步歷史移動出單側超過 20 筆的 v4 存檔後，舊版程式可能無法讀取並會啟用存檔保護；一般跨分頁寫入衝突已在桌面測試，這個特定情況尚未以新舊程式同時開啟實測。
@@ -125,4 +126,6 @@ npm run check:growth-budget
 ```bash
 ./node_modules/.bin/esbuild Tools/benchmark-ribbon.ts --bundle --platform=node --format=cjs --outfile=/tmp/hair-atelier-bench.cjs
 node /tmp/hair-atelier-bench.cjs
+./node_modules/.bin/esbuild Tools/benchmark-safe-edit.ts --bundle --platform=node --format=cjs --outfile=/tmp/hair-safe-edit-bench.cjs
+node /tmp/hair-safe-edit-bench.cjs
 ```
