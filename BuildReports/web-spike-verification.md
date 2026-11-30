@@ -48,6 +48,7 @@
 | 啟動讀檔保護 | PASS | 桌面 Chromium 延遲 IndexedDB 開啟期間，儲存、重設及畫布操作被暫停；讀取完成後原存檔與原髮長保留並恢復操作。此為本機模擬，並非 Safari 真機測試。 |
 | 讀檔失敗後恢復 | PASS | 桌面 Chromium 模擬 IndexedDB 暫時讀取失敗，原存檔保留；恢復後手動讀入有效髮型，修改及儲存，重載仍保留修改。修正前同一測試失敗；損壞存檔及跨分頁衝突保護仍通過。這是本機模擬，並非 Safari 真機測試。 |
 | 舊版 localStorage 與新版存檔衝突 | PASS | 隔離 Chromium 驗證舊頁於遷移前、提交期間、遷移後及新版關閉期間修改舊鍵時，可偵測並保護資料；重載／手動讀取不會靜默解除衝突保護。亦測試較高優先鍵新增、來源標記損壞及值為 undefined、缺少 crypto.subtle 時的精確本機備援；並非 Safari 或實際區網 HTTP 真機測試。 |
+| 損壞的 IndexedDB 存檔及跨頁保護 | PASS | 在隔離 Chromium 中，分別讓 v4／v3／v2 鍵存在但值為 undefined，確認啟動、儲存及讀取不會將其當作缺席或覆蓋；另測試另一分頁在讀取後加入該值，三種版本均拒絕寫入並保留來源；未儲存髮型與 Undo 歷史仍可備份。非 Safari 真機測試。 |
 | 衝突存檔備份下載 | PASS | 桌面 Chromium 在隔離 profile 中實際下載 JSON，核對新版／舊版原文、來源標記及本頁未儲存歷史；取消、讀取期間舊鍵變更、不支援資料類型和關閉重開的競態均不會改寫原資料。430×932 下入口及 modal 觸控尺寸通過；不代表 Safari 真機下載已驗證。 |
 | 衝突存檔選擇及還原 | PASS | 桌面 Chromium 驗證玩家明確選取、取消、本頁與已保留版本、真實下載的備份、重載後 Undo／Redo、跨分頁修改及交易失敗回滾；IDB 交易先保存原資料再套用所選版本。未測 Safari 真機。 |
 | 複雜髮型增長保護 | PASS | 對已可讀取且接近安全運算預算的 1,000 捲段髮束，桌面 Chromium 實際觸發增長：不安全的候選操作被拒，存檔原文、髮型及 Undo／Redo 保留；即場及重載後均可 Undo／Redo，一般增長亦通過。單元測試包括完整 20＋20 步歷史與無效資料拒絕。此為原型安全保護，並非最終髮長或裝置效能驗收。 |
@@ -106,6 +107,7 @@ npm run check:offline-readiness
 npm run check:offline-registration
 npm run check:legacy-race
 npm run check:legacy-insecure
+npm run check:undefined-storage
 npm run check:conflict-backup
 npm run check:conflict-backup-storage
 npm run check:conflict-recovery

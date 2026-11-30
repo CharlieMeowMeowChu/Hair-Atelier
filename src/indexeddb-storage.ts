@@ -75,9 +75,10 @@ export async function readEditorHistory(): Promise<StoredHistory> {
   try {
     return await new Promise((resolve, reject) => {
       const store = database.transaction(storeName, 'readonly').objectStore(storeName);
+      const currentKey = store.getKey(historyKey);
       const request = store.get(historyKey);
       request.onsuccess = () => {
-        if (request.result !== undefined) {
+        if (currentKey.result !== undefined) {
           const current = stringOrInvalid(request.result);
           // Read the marker in the same readonly transaction as current-v4,
           // so a concurrent write cannot pair a save with another marker.
@@ -92,16 +93,18 @@ export async function readEditorHistory(): Promise<StoredHistory> {
           marker.onerror = () => reject(marker.error ?? new Error('Unable to read legacy source marker'));
           return;
         }
+        const legacyKey = store.getKey(legacyHistoryKey);
         const legacy = store.get(legacyHistoryKey);
         legacy.onsuccess = () => {
-          if (legacy.result !== undefined) {
+          if (legacyKey.result !== undefined) {
             const old = stringOrInvalid(legacy.result);
             resolve({ value: old, token: { current: undefined, legacy: old } });
             return;
           }
+          const olderKey = store.getKey(olderHistoryKey);
           const older = store.get(olderHistoryKey);
           older.onsuccess = () => {
-            const old = older.result === undefined ? undefined : stringOrInvalid(older.result);
+            const old = olderKey.result === undefined ? undefined : stringOrInvalid(older.result);
             resolve({ value: old, token: { current: undefined, legacy: undefined, older: old } });
           };
           older.onerror = () => reject(older.error ?? new Error('Unable to read v2 IndexedDB'));
@@ -121,9 +124,14 @@ export async function writeEditorHistory(serializedHistory: string, expectedToke
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(storeName, 'readwrite');
       const store = transaction.objectStore(storeName);
+      const currentKey = store.getKey(historyKey);
       const request = store.get(historyKey);
       let conflict = false;
       const abortConflict = () => { conflict = true; transaction.abort(); };
+      // An undefined token means the key was absent, not that it contained
+      // an undefined value. Both presence and value must still match.
+      const matches = (key: IDBRequest<IDBValidKey | undefined>, value: IDBRequest, expected: string | undefined): boolean =>
+        expected === undefined ? key.result === undefined : key.result !== undefined && value.result === expected;
       const save = () => {
         const guard = expectedToken.localGuard;
         // Every writer must provide the observed local sources; otherwise a
@@ -145,15 +153,17 @@ export async function writeEditorHistory(serializedHistory: string, expectedToke
         };
       };
       request.onsuccess = () => {
-        if (request.result !== expectedToken.current) { abortConflict(); return; }
+        if (!matches(currentKey, request, expectedToken.current)) { abortConflict(); return; }
         if (expectedToken.current !== undefined) { save(); return; }
+        const legacyKey = store.getKey(legacyHistoryKey);
         const legacy = store.get(legacyHistoryKey);
         legacy.onsuccess = () => {
-          if (legacy.result !== expectedToken.legacy) { abortConflict(); return; }
+          if (!matches(legacyKey, legacy, expectedToken.legacy)) { abortConflict(); return; }
           if (expectedToken.legacy !== undefined) { save(); return; }
+          const olderKey = store.getKey(olderHistoryKey);
           const older = store.get(olderHistoryKey);
           older.onsuccess = () => {
-            if (older.result !== expectedToken.older) { abortConflict(); return; }
+            if (!matches(olderKey, older, expectedToken.older)) { abortConflict(); return; }
             save();
           };
         };
