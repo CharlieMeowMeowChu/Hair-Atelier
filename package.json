@@ -26,6 +26,7 @@
     "check:growth-budget": "node Tools/growth-budget-smoke.mjs",
     "check:offline-readiness": "node Tools/offline-readiness-smoke.mjs",
     "check:multitouch-browser": "node Tools/multitouch-ownership-smoke.mjs",
+    "check:load-gesture-race": "node Tools/load-gesture-race-smoke.mjs",
     "check:offline-registration": "node Tools/offline-registration-smoke.mjs",
     "check:legacy-race": "node Tools/legacy-localstorage-race-smoke.mjs",
     "check:legacy-insecure": "node Tools/legacy-insecure-smoke.mjs",

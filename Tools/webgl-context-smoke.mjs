@@ -150,7 +150,7 @@ try {
   const interruptedProtected = await evaluate(client, `(() => {
     const warning = document.querySelector('#context-warning');
     return !!warning && !warning.hidden && warning.textContent.trim().length > 0
-      && [...document.querySelectorAll('button, input, select')].filter((item) => item.id !== 'save').every((item) => item.disabled);
+      && [...document.querySelectorAll('button, input, select')].filter((item) => item.id !== 'save' && item.getClientRects().length > 0).every((item) => item.disabled);
   })()`);
   await client.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...hairPoint, button: 'left', clickCount: 1 });
   // Saving an already-completed hairstyle remains available during context loss.

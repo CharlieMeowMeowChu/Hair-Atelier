@@ -1233,6 +1233,9 @@ function startApp(): void {
         if (saveQueue.revision !== revision) { appStatus.textContent = '讀取期間髮型已改變，保留目前操作'; return; }
         if (!restored?.editor) { if (!storageProtected) appStatus.textContent = '沒有可讀取的有效儲存資料'; return; }
         if (!legacyGuardIsCurrent(restored.token.localGuard)) return;
+        // A gesture may have started on the old hairstyle while IndexedDB was
+        // loading. It must never commit against the newly adopted hairstyle.
+        cancelActiveGesture();
         storageToken = restored.token;
         storageConflict = false;
         hasUnsavedChanges = false;
