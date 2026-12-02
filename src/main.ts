@@ -459,7 +459,8 @@ function startApp(): void {
     }
     const c = state.strands.find((strand) => strand.id === 'C');
     meshUpdateMilliseconds = performance.now() - startedAt;
-    appStatus.textContent = c ? `${toolLabel(tool)} ｜ C：${Math.round(c.length * 100)} cm ｜ Undo ${editor.canUndo ? '可用' : '未有操作'}` : '髮束資料錯誤';
+    const summary = c ? `C：${Math.round(c.length * 100)} cm` : `髮束：${state.strands.length} 束`;
+    appStatus.textContent = state.strands.length ? `${toolLabel(tool)} ｜ ${summary} ｜ Undo ${editor.canUndo ? '可用' : '未有操作'}` : '沒有髮束資料';
     updateOverlay();
     highlightHair();
     requestRender();

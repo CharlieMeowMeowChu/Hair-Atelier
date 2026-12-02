@@ -262,7 +262,30 @@ try {
   await evaluate(client,"document.querySelector('#save').click()");
   await waitUntil(client,"document.querySelector('#status').textContent.includes('已儲存到本機瀏覽器')",'save after explicit load');
   if(JSON.stringify(await read())!==replacement) throw new Error('Explicit load failed to adopt the changed 20-guide history');
-  console.log(`20-guide Chromium smoke passed: 20 rebuilt without hidden warning, Curl→Cut→Grow, CurlLock max ${(error*1000).toFixed(6)} mm, other 19 guides / roots preserved, Undo/Redo and reload, explicit Save/Load; viewport screenshot match=${sameImage}`);
+  // Valid stable IDs do not have to include the demo strand named C.
+  const withoutDemoId = structuredClone(fixture.history);
+  withoutDemoId.current.strands.find(strand=>strand.id==='C').id = 'guide-20';
+  await evaluate(client, `new Promise((resolve,reject)=>{
+    const open=indexedDB.open('hair-atelier',1);open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{const db=open.result,tx=db.transaction('editor-history','readwrite');
+      tx.objectStore('editor-history').put(${JSON.stringify(JSON.stringify(withoutDemoId))},'current-v4');
+      tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);};
+  })`);
+  await client.command('Page.navigate',{url:appUrl});
+  await waitUntil(client,"document.querySelector('#status')?.textContent.includes('已自動讀取本機儲存與操作歷史') && !document.querySelector('#save').disabled",'20 guides without C loaded');
+  await evaluate(client,"document.querySelector('[data-tool=rotate]').click()");
+  const genericStatus=await evaluate(client,"document.querySelector('#status').textContent");
+  if (genericStatus.includes('髮束資料錯誤') || !genericStatus.includes('20')) throw new Error('Valid guides without C reported as invalid: '+genericStatus);
+  await evaluate(client,"document.querySelector('#front').click();document.querySelector('[data-tool=grow]').click()");
+  await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  if (await evaluate(client,"document.querySelector('#metric-selected').textContent") !== 'guide-20') throw new Error('Could not target guide-20');
+  await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+  await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+  const grownGeneric=await waitSaved(h=>h.current.strands.find(s=>s.id==='guide-20')?.length>0.4,'grow guide without C');
+  if (JSON.stringify(grownGeneric.current.strands.filter(s=>s.id!=='guide-20'))!==JSON.stringify(withoutDemoId.current.strands.filter(s=>s.id!=='guide-20'))) throw new Error('Grow without C modified other strands');
+  await evaluate(client,"document.querySelector('[data-tool=rotate]').click()");
+  if ((await evaluate(client,"document.querySelector('#status').textContent")).includes('髮束資料錯誤')) throw new Error('Edited valid guide state reported as invalid');
+  console.log(`20-guide Chromium smoke passed: 20 rebuilt without hidden warning, Curl→Cut→Grow, CurlLock max ${(error*1000).toFixed(6)} mm, other 19 guides / roots preserved, Undo/Redo and reload, explicit Save/Load, valid IDs without C and localized growth; viewport screenshot match=${sameImage}`);
 } finally {
   client?.close();
   await stop(chrome); await stop(vite);
