@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDemoHairState, HairEditor } from './hair-core';
+import { createDemoHairState, HairEditor, pointAt, type Vec3 } from './hair-core';
 import { visibleHairSamples } from './visible-hair';
 import type { HairCollisionSample } from './head-collision';
 
@@ -79,5 +79,38 @@ it('avoids a near-reversal in a D curl and preserves that prefix after cut and r
       const expected = at(original, s), actual = at(samples, s);
       expect(Math.hypot(...actual.map((value, axis) => value - expected[axis]))).toBeLessThanOrEqual(0.0005);
     }
+  }
+});
+
+it('keeps a smooth D curl near its tip through cut and regrowth', () => {
+  const editor = new HairEditor(createDemoHairState());
+  expect(editor.curlRange('D', { startS: 0.15, endS: 0.3, radius: 0.04, pitch: 0.12, phase: 1.24, direction: -1 }).changed).toBe(true);
+  const strand = () => editor.exportState().strands.find((item) => item.id === 'D')!;
+  const coordinates = [0.29, 0.295, 0.3];
+  const raw = coordinates.map((s) => pointAt(strand(), s));
+  const shown = () => {
+    const samples = visibleHairSamples(strand(), head);
+    return coordinates.map((s) => {
+      const sample = samples.find((item) => Math.abs(item.s - s) < 1e-10);
+      if (!sample) throw new Error(`Missing display sample at ${s}`);
+      return sample.point;
+    });
+  };
+  const angle = (points: readonly Vec3[]) => {
+    const a = points[1].map((value, axis) => value - points[0][axis]);
+    const b = points[2].map((value, axis) => value - points[1][axis]);
+    const magnitude = Math.hypot(...a) * Math.hypot(...b);
+    if (magnitude < 1e-14) throw new Error('Degenerate hair segment');
+    const dot = a.reduce((sum, value, axis) => sum + value * b[axis], 0) / magnitude;
+    return Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI;
+  };
+  const before = shown();
+  // This fixed-case bound catches a large invented corner, not all kinks.
+  expect(Math.abs(angle(before) - angle(raw))).toBeLessThan(20);
+  expect(editor.cutAt('D', 0.295).changed).toBe(true);
+  expect(editor.growBy('D', 0.005).changed).toBe(true);
+  const after = shown();
+  for (let i = 0; i < before.length; i += 1) {
+    expect(Math.hypot(...after[i].map((value, axis) => value - before[i][axis]))).toBeLessThanOrEqual(0.0005);
   }
 });
