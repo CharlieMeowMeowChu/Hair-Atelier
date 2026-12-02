@@ -133,6 +133,31 @@ const flatBase = constrainHairSamples(flatRaw, head), flatTrial = experimentalCo
 const firstTurn = (samples: readonly HairCollisionSample[]) => samples.filter(({ s }) => s >= Math.ceil(flatStart / 0.005) * 0.005 - 1e-10 && s <= Math.floor((flatStart + 0.176) / 0.005) * 0.005 + 1e-10 && Math.abs(s / 0.005 - Math.round(s / 0.005)) < 1e-8).map(({ point }) => point);
 console.log(JSON.stringify({ fixture: 'D-volume', restAxisRmsMm: smallestAxisRms(firstTurn(flatRaw)) * 1000, baselineAxisRmsMm: smallestAxisRms(firstTurn(flatBase)) * 1000, experimentalAxisRmsMm: smallestAxisRms(firstTurn(flatTrial)) * 1000 }));
 
+// A 3D-volume statistic alone can miss deformation of the sampled curl.
+// Pair distances are invariant under a rigid translation or rotation.
+const blindEditor = new HairEditor(createDemoHairState());
+const blindStart = 0.12182291736267507;
+if (!blindEditor.curlRange('D', { startS: blindStart, endS: 0.3, radius: 0.025, pitch: 0.08, phase: 0.3, direction: -1 }).changed) throw new Error('PCA blind-spot fixture failed');
+const blindRaw = sampleRaw(blindEditor.exportState().strands.find((strand) => strand.id === 'D')!);
+const blindBase = constrainHairSamples(blindRaw, head), blindTrial = experimentalConstrainHairSamples(blindRaw, head);
+const blindS = blindRaw.filter(({ s }) => s >= Math.ceil(blindStart / 0.005) * 0.005 - 1e-10 && s <= 0.295 + 1e-10).map(({ s }) => s);
+const blindPoints = (samples: readonly HairCollisionSample[]) => blindS.map((s) => {
+  const sample = samples.find((item) => Math.abs(item.s - s) < 1e-10);
+  if (!sample) throw new Error(`Missing curl sample at ${s}`);
+  return sample.point;
+});
+const blindRestPoints = blindPoints(blindRaw), blindBasePoints = blindPoints(blindBase), blindTrialPoints = blindPoints(blindTrial);
+const blindPairError = (points: readonly Vec3[]) => {
+  let max = 0;
+  for (let i = 0; i < points.length; i += 1) for (let j = i + 1; j < points.length; j += 1) {
+    max = Math.max(max, Math.abs(pointDistance(points[i], points[j]) - pointDistance(blindRestPoints[i], blindRestPoints[j])));
+  }
+  return max * 1000;
+};
+console.log(JSON.stringify({ fixture: 'D-volume-blind-spot', restAxisRmsMm: smallestAxisRms(blindRestPoints) * 1000,
+  baselineAxisRmsMm: smallestAxisRms(blindBasePoints) * 1000, experimentalAxisRmsMm: smallestAxisRms(blindTrialPoints) * 1000,
+  baselineMaxPairErrorMm: blindPairError(blindBasePoints), experimentalMaxPairErrorMm: blindPairError(blindTrialPoints) }));
+
 let seed = 532193, checked = 0, hidden = 0, crossing = 0;
 let volumeCount = 0, worse = 0, sumBase = 0, sumTrial = 0, minTrial = Infinity;
 let worstCase: unknown;
