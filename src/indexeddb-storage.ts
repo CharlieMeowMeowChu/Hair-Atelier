@@ -55,11 +55,30 @@ export function legacySnapshotMatches(guard: LegacyLocalGuard): boolean {
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, 1);
+    let settled = false;
+    // An open can wait indefinitely behind a blocked deletion or upgrade,
+    // without the open request itself receiving a blocked event.
+    const timer = setTimeout(() => fail(new Error('Timed out opening IndexedDB')), 10_000);
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    };
     request.onupgradeneeded = () => {
+      // A timed-out request cannot be cancelled; abort a late upgrade so it
+      // cannot create or alter a database after the caller gave up.
+      if (settled) { request.transaction?.abort(); return; }
       if (!request.result.objectStoreNames.contains(storeName)) request.result.createObjectStore(storeName);
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Unable to open IndexedDB'));
+    request.onsuccess = () => {
+      if (settled) { request.result.close(); return; }
+      settled = true;
+      clearTimeout(timer);
+      resolve(request.result);
+    };
+    request.onblocked = () => fail(new Error('IndexedDB is blocked by another page'));
+    request.onerror = () => fail(request.error ?? new Error('Unable to open IndexedDB'));
   });
 }
 

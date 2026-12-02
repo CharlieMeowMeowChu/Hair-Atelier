@@ -23,6 +23,7 @@
     "check": "npm run test && npm run check:sw && npm run check:pwa && npm run build && npm run check:offline-build && npm run check:bundle",
     "check:context-browser": "node Tools/webgl-context-smoke.mjs",
     "check:startup-browser": "node Tools/webgl-startup-smoke.mjs",
+    "check:blocked-storage": "node Tools/blocked-storage-smoke.mjs",
     "check:startup-backup": "node Tools/startup-backup-smoke.mjs",
     "check:growth-budget": "node Tools/growth-budget-smoke.mjs",
     "check:offline-readiness": "node Tools/offline-readiness-smoke.mjs",
@@ -32,7 +33,9 @@
     "check:legacy-race": "node Tools/legacy-localstorage-race-smoke.mjs",
     "check:legacy-insecure": "node Tools/legacy-insecure-smoke.mjs",
     "check:undefined-storage": "node Tools/undefined-storage-smoke.mjs",
+    "check:empty-storage-recovery": "node Tools/empty-storage-recovery-smoke.mjs",
     "check:conflict-backup": "node Tools/conflict-backup-smoke.mjs",
+    "check:blocked-backup": "node Tools/blocked-backup-smoke.mjs",
     "check:conflict-backup-storage": "node Tools/conflict-backup-storage-smoke.mjs",
     "check:conflict-recovery": "node Tools/conflict-recovery-smoke.mjs",
     "check:conflict-recovery-storage": "node Tools/conflict-recovery-storage-smoke.mjs"

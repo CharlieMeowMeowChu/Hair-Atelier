@@ -29,6 +29,12 @@ function openExistingDatabase(): Promise<IDBDatabase | undefined> {
     const request = indexedDB.open(databaseName);
     let creating = false;
     let settled = false;
+    // A queued open can wait behind another page without firing onblocked.
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('讀取本機存檔逾時，請關閉其他頁面後重試'));
+    }, 10_000);
     request.onupgradeneeded = () => {
       creating = true;
       request.transaction?.abort();
@@ -36,11 +42,13 @@ function openExistingDatabase(): Promise<IDBDatabase | undefined> {
     request.onblocked = () => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       reject(new Error('無法讀取被其他頁面封鎖的本機存檔'));
     };
     request.onerror = () => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       if (creating && request.error?.name === 'AbortError') resolve(undefined);
       else reject(request.error ?? new Error('無法讀取本機存檔'));
     };
@@ -48,6 +56,7 @@ function openExistingDatabase(): Promise<IDBDatabase | undefined> {
       const database = request.result;
       if (settled) { database.close(); return; }
       settled = true;
+      clearTimeout(timer);
       resolve(database);
     };
   });
