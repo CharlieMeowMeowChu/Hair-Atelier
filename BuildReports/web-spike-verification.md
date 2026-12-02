@@ -19,6 +19,7 @@
 | 本機 Web server | PASS | Vite 在 127.0.0.1:5173 回應 HTML、manifest、service worker |
 | 本機 Chromium browser smoke | PASS | 2026-10-30：`npm run check:browser` 以 430×932 headless Chromium、DevTools Protocol 啟動本機 Vite，確認 canvas=1、`Rest arc s` overlay、模擬單指拖動及雙指 pinch 後畫面有變化；820×1180 tablet CSS layout 有單一 canvas、4 欄工具格及 ≥44px touch targets；按儲存後 IndexedDB v2 history 可讀回，重載後會自動讀回；待 Service Worker 接管後斷網重載仍可載入 canvas，且無 app runtime／console error（Vite 的預期 HMR 斷線訊息除外）。並驗證 430×932 直向 phone layout 的文件高度不超出 viewport、七個常用工具及「更多工具」入口存在。此為本機 smoke，不能取代 iPhone／iPad Safari 證據。 |
 | 頭顱碰撞展示層 | IMPLEMENTED | 以橢球 collider 保留髮根，對穿頭的 render／pick centerline 線段插入繞行點及對應 Rest arc `s`；HairState 與歷史資料不會被改寫。數值測試涵蓋示範髮束捲、剪、增長時的中心線及部分髮片三角面；指定範例的可見髮片剪後保形亦已測試。若碰撞路徑無法安全建立，例如舊存檔髮根位於頭內，該束會被隱藏並排除拾取，顯示持續警示，原資料保留；不能聲稱所有情況均已防穿模。 |
+| 捲剪增長的髮片碰撞抽樣 | PASS | 固定種子測試對 A–D 示範導引束各取 60 組捲髮區段與方向，逐組捲→剪→增長，共檢查 720 個非空髮片的完整三角面；沒有發現穿入頭部橢球、路徑失敗或顯示層修改歷史。使用樣板捲髮工具的固定 radius／pitch／phase；不代表所有參數、真人頭模或 Safari 真機均通過。 |
 | 直向工具版面 | IMPLEMENTED | 常用工具及「更多工具」保留直接入口，餘下工具使用 modal drawer。桌面 Chromium 的 430×932 一般畫面、430×650 短畫面及 430×700 顯示存檔警告時，主要按鈕均可直接點按；430×480 同時顯示兩個警告時，模擬觸控拖動可捲到所有工具，沒有誤切工具或改動存檔。Safari 真機可用性仍待最後一輪驗證。 |
 | 觸控界面實作 | IMPLEMENTED | `pointerdown/move/up/cancel` 旋轉 3D 畫面；canvas 為 `touch-action: none`，所有按鈕與 select 的實際點按高度至少 44px，並由本機 browser smoke 檢查 |
 | 自由檢視手勢 | IMPLEMENTED | 單指可水平旋轉與上下傾斜；兩指 pinch 可在 0.72–2.2 m 相機距離內縮放；尚未真機驗證手勢細節 |
@@ -56,6 +57,7 @@
 | 衝突存檔選擇及還原 | PASS | 桌面 Chromium 驗證玩家明確選取、取消、本頁與已保留版本、真實下載的備份、重載後 Undo／Redo、跨分頁修改及交易失敗回滾；IDB 交易先保存原資料再套用所選版本。未測 Safari 真機。 |
 | 複雜髮型增長保護 | PASS | 對已可讀取且接近安全運算預算的 1,000 捲段髮束，桌面 Chromium 實際觸發增長：不安全的候選操作被拒，存檔原文、髮型及 Undo／Redo 保留；即場及重載後均可 Undo／Redo，一般增長亦通過。單元測試包括完整 20＋20 步歷史與無效資料拒絕。此為原型安全保護，並非最終髮長或裝置效能驗收。 |
 | 20 條導引束組合 | PASS | 合成 20 個 stable ID 的資料測試逐束驗證局部剪髮，並核對捲→剪→增長、髮根、其他 19 束、保留區 101 個 Rest 採樣點及 Undo／Redo。隔離桌面 Chromium 中 20 束均完成幾何重建且無安全隱藏警告；對前景目標實際操作捲→剪→增長、比較其他束及髮根、執行 Undo／Redo、重載及明確 Save／Load，保留區最大偏差為 0 mm；同一視窗下去除暫態 overlay 後，重載前後畫面 PNG 完全一致。此合成測試不證明所有髮束同時可見、貼合真人頭皮、全頭髮量或指定裝置效能；Safari 真機與完整 Gate 2 未驗收。 |
+| 整合版核心組合重驗 | PASS | 2026-12-02 於程式碼 commit `f1dc8d7`，桌面 Chromium 重跑 `check:twenty-guides` 與 `check:curl-suffix` 均通過；20 條案例的保留區最大偏差為 0 mm，其他 19 束及髮根不變，Undo／Redo、重載和 Save／Load 通過，重載前後畫面一致。另有 43 項相關核心測試通過。測試使用 Node 24.22.3（鎖定 24.19.0），並非 iPhone／iPad Safari 或整個 Gate 2 的驗收。 |
 | 滿容量歷史讀寫 | PASS | 原本已接受的 20 筆 Undo＋20 筆 Redo 可完整搬移、序列化與讀回；單元測試逐步遍歷 40 個狀態並還原，亦驗證一般新編輯維持 20 步限制。桌面 Chromium 以 IndexedDB 驗證 Undo、重載及 Redo 後 40 筆快照一致；並非 Safari 真機測試。 |
 | WebGL 中斷與恢復 | PASS | 桌面 Chromium 以 `WEBGL_lose_context` 實際觸發中斷／恢復；驗證未完成手勢取消、其他編輯鎖定、中斷期間可儲存、髮型與歷史保留、重新渲染後操作及 Undo，並測試啟動及手動讀檔時中斷。只改顯示及輸入保護層，沒有改 HairState。Safari 真機未測。 |
 | 讀取存檔與未完成手勢 | PASS | 桌面 Chromium 延遲手動讀取期間開始增髮／剪髮手勢，再完成載入：先前手勢在採納存檔時取消，放手不會修改新髮型；新手勢及 Undo／Redo 仍可用。讀取期間若已完成編輯，舊讀取會被拒，未儲存結果及 Undo 可備份。Safari 真機未測。 |
