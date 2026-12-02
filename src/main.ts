@@ -17,6 +17,7 @@ import {
 } from './indexeddb-storage';
 import { SaveQueue } from './save-queue';
 import { freeCurlInterval } from './curl-target';
+import { effectiveCurlIntervals } from './arc-boundaries';
 import { growthMessage } from './growth-message';
 import { nearestVisibleHairHit } from './occlusion';
 import { clipSweepToBounds, sweepStepPixels } from './sweep-sampling';
@@ -345,6 +346,7 @@ function startApp(): void {
   type HairHit = { id: string; s: number; point: Vector3 };
   let tool: Tool = 'rotate';
   let selectedId: string | undefined;
+  let selectedS: number | undefined;
   const selectedStrandIds = new Set<string>();
   let previewCutS: number | undefined;
   let meshUpdateMilliseconds = 0;
@@ -381,6 +383,12 @@ function startApp(): void {
     rebuiltStrandCount = 0;
     const state = editor.exportState();
     const activeIds = new Set(state.strands.map((strand) => strand.id));
+    if (selectedId && !activeIds.has(selectedId)) {
+      selectedS = undefined;
+      previewCutS = undefined;
+      cursor.visible = false;
+      scissorsCursor.visible = false;
+    }
     for (const [id, record] of hairLines) {
       if (activeIds.has(id)) continue;
       hair.remove(record.line, record.ribbon);
@@ -394,6 +402,12 @@ function startApp(): void {
       const signature = JSON.stringify(strand);
       const existing = hairLines.get(strand.id);
       if (existing?.signature === signature) continue;
+      if (existing && selectedId === strand.id) {
+        selectedS = undefined;
+        previewCutS = undefined;
+        cursor.visible = false;
+        scissorsCursor.visible = false;
+      }
       // A curl may mathematically pass through the head. Constrain only the
       // rendered/pickable centreline so the visual hair stays outside the skull.
       let geometry: BufferGeometry;
@@ -468,9 +482,11 @@ function startApp(): void {
 
   function updateOverlay(): void {
     const strand = editor.exportState().strands.find((item) => item.id === selectedId);
-    const curl = strand?.curls[0];
+    const s = strand && selectedS !== undefined && selectedS >= 0 && selectedS <= strand.length ? selectedS : undefined;
+    const curl = strand && s !== undefined ? effectiveCurlIntervals(strand).find(({ curl: segment }) =>
+      s >= segment.startS && (s < segment.endS || (s === strand.length && s === segment.endS)))?.curl : undefined;
     if (metrics.selected) metrics.selected.textContent = strand?.id ?? '—';
-    if (metrics.length) metrics.length.textContent = strand ? `${(strand.length * 100).toFixed(1)} cm` : '—';
+    if (metrics.length) metrics.length.textContent = s === undefined ? '—' : `${(s * 100).toFixed(1)} cm`;
     if (metrics.curl) metrics.curl.textContent = curl ? `${(curl.radius * 100).toFixed(1)} / ${(curl.pitch * 100).toFixed(1)} cm` : '—';
     if (metrics.cut) metrics.cut.textContent = previewCutS === undefined ? '—' : `${(previewCutS * 100).toFixed(1)} cm`;
     if (metrics.mesh) metrics.mesh.textContent = `${meshUpdateMilliseconds.toFixed(2)} ms / ${rebuiltStrandCount}`;
@@ -573,6 +589,7 @@ function startApp(): void {
 
   function showCursor(hit: HairHit | undefined): void {
     selectedId = hit?.id;
+    selectedS = hit?.s;
     previewCutS = tool === 'cut' ? hit?.s : undefined;
     updateOverlay();
     if (!hit) { cursor.visible = false; scissorsCursor.visible = false; highlightHair(); return; }
@@ -604,6 +621,7 @@ function startApp(): void {
     lastPinchCenter = undefined;
     cursor.visible = false;
     scissorsCursor.visible = false;
+    selectedS = undefined;
     previewCutS = undefined;
     updateOverlay();
     highlightHair();
@@ -784,6 +802,7 @@ function startApp(): void {
       pointer = undefined;
       cursor.visible = false;
       scissorsCursor.visible = false;
+      selectedS = undefined;
       previewCutS = undefined;
       updateOverlay();
       requestRender();
@@ -887,6 +906,7 @@ function startApp(): void {
     pointer = undefined;
     cursor.visible = false;
     scissorsCursor.visible = false;
+    selectedS = undefined;
     previewCutS = undefined;
     updateOverlay();
     highlightHair();
