@@ -856,6 +856,17 @@ function startApp(): void {
     if (!graphicsAvailable()) { cancelActiveGesture(); return; }
     if (!activePointers.has(event.pointerId)) return;
     if (cancelled && tool === 'rotate') { cancelActiveGesture(); return; }
+    // A fast single-finger rotation may deliver its last position only on
+    // pointerup. Rebased multi-touch survivors use the same coordinate here.
+    if (tool === 'rotate' && pointer?.tool === 'rotate' && activePointers.size === 1 && pointer.pointerId === event.pointerId) {
+      const dx = event.clientX - pointer.x;
+      const dy = event.clientY - pointer.y;
+      if (dx !== 0 || dy !== 0) {
+        rotationY += dx * 0.01;
+        rotationX = MathUtils.clamp(rotationX + dy * 0.008, -0.45, 0.45);
+        applyViewRotation();
+      }
+    }
     activePointers.delete(event.pointerId);
     lastPinchDistance = pinchDistance();
     lastPinchCenter = pinchCenter();
