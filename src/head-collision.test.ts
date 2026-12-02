@@ -33,6 +33,19 @@ it('keeps a real editor curl out of the displayed head without changing its hair
 });
 
 describe('segment routing', () => {
+  it('does not amplify tiny symmetric near-normal changes into a large direction jump', async () => {
+    const { constrainHairSamples } = await import('./head-collision');
+    const samples = (sign: number) => [
+      { s: 0, point: [0, 0.25, 0] as const },
+      { s: 0.005, point: [sign * 1e-7, 0.245, 0] as const },
+      { s: 0.01, point: [sign * 1e-7, 0.24, 0] as const },
+    ];
+    const a = constrainHairSamples(samples(1), head).at(-1)!.point;
+    const b = constrainHairSamples(samples(-1), head).at(-1)!.point;
+    // Regression bound for this tiny perturbation, not a universal solver limit.
+    expect(Math.hypot(...a.map((value, axis) => value - b[axis]))).toBeLessThanOrEqual(0.0005);
+  });
+
   it('preserves every demo root and routes actual curled, cut and grown guides outside the head', async () => {
     const { constrainHairSamples } = await import('./head-collision');
     const { createDemoHairState, HairEditor, sampleStrandWithArcS } = await import('./hair-core');

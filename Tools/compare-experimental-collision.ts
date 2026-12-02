@@ -5,14 +5,21 @@ import { constrainHairSamples, type HairCollisionSample } from '../src/head-coll
 import { buildVisibleRibbon } from '../src/visible-ribbon';
 import { experimentalConstrainHairSamples as tangentRoute } from './experimental-tangent-routing';
 import { experimentalConstrainHairSamples as reflectionRoute } from './experimental-reflection-routing';
+import { experimentalConstrainHairSamples as frameRoute } from './experimental-frame-routing';
 
 declare const process: { argv: readonly string[] };
 const useReflection = process.argv.includes('--reflection');
-const experimentalConstrainHairSamples = useReflection ? reflectionRoute : tangentRoute;
-console.log(JSON.stringify({ route: useReflection ? 'reflection' : 'tangent', experimental: true }));
+const useFrame = process.argv.includes('--frame');
+if (useFrame && useReflection) throw new Error('Choose one experimental route');
+const biasArg = process.argv.find((arg) => arg.startsWith('--bias='));
+const bias = biasArg === undefined ? 0 : Number(biasArg.slice('--bias='.length));
+if (!Number.isFinite(bias) || bias < 0 || bias > 1 || (!useFrame && biasArg !== undefined)) throw new Error('Frame bias must be between 0 and 1');
+const experimentalConstrainHairSamples = useFrame ? (samples: readonly HairCollisionSample[], head: Parameters<typeof frameRoute>[1]) => frameRoute(samples, head, bias) : useReflection ? reflectionRoute : tangentRoute;
+console.log(JSON.stringify({ route: useFrame ? 'frame' : useReflection ? 'reflection' : 'tangent', ...(useFrame ? { bias } : {}), experimental: true }));
 
 const head = { center: [0, 0, 0] as const, radii: [0.22, 0.2464, 0.2024] as const, clearance: 0.018 };
 const delta = (a: Vec3, b: Vec3) => a.map((v, i) => v - b[i]);
+const pointDistance = (a: Vec3, b: Vec3) => Math.hypot(...delta(a, b));
 const length = (samples: readonly HairCollisionSample[]) => samples.slice(1).reduce((sum, item, i) => sum + Math.hypot(...delta(item.point, samples[i].point)), 0);
 const sampleRaw = (strand: GuideStrand): HairCollisionSample[] => {
   const points = Array.from({ length: Math.floor(strand.length / 0.005) + 1 }, (_, i) => {
@@ -40,12 +47,61 @@ for (const curled of [false, true]) {
   if (curled) editor.curlRange('C', { startS: 0.03, endS: 0.4, radius: 0.025, pitch: 0.08, phase: 0.3, direction: 1 });
   const raw = sampleRaw(editor.exportState().strands.find((strand) => strand.id === 'C')!);
   const baseline = constrainHairSamples(raw, head), trial = experimentalConstrainHairSamples(raw, head);
-  console.log(JSON.stringify({ fixture: curled ? 'curl' : 'straight', restMm: length(raw) * 1000, baselineMm: length(baseline) * 1000, experimentalMm: length(trial) * 1000 }));
+  const maxShift = (samples: readonly HairCollisionSample[]) => Math.max(...raw.map((source) => {
+    const match = samples.find((item) => Math.abs(item.s - source.s) < 1e-10);
+    if (!match) throw new Error(`Missing experimental sample at ${source.s}`);
+    return pointDistance(source.point, match.point);
+  }));
+  console.log(JSON.stringify({ fixture: curled ? 'curl' : 'straight', restMm: length(raw) * 1000, baselineMm: length(baseline) * 1000, experimentalMm: length(trial) * 1000, baselineMaxShiftMm: maxShift(baseline) * 1000, experimentalMaxShiftMm: maxShift(trial) * 1000 }));
 }
 const editor = new HairEditor(createDemoHairState());
 editor.curlRange('D', { startS: 0.07482893221569248, endS: 0.12482893221569248, radius: 0.025, pitch: 0.08, phase: 0.3, direction: -1 });
 const kinkRaw = sampleRaw(editor.exportState().strands.find((strand) => strand.id === 'D')!);
 console.log(JSON.stringify({ fixture: 'D-kink', baselineDegrees: angle(constrainHairSamples(kinkRaw, head), 0.095, 0.125), experimentalDegrees: angle(experimentalConstrainHairSamples(kinkRaw, head), 0.095, 0.125) }));
+const tipEditor = new HairEditor(createDemoHairState());
+tipEditor.curlRange('D', { startS: 0.15, endS: 0.3, radius: 0.04, pitch: 0.12, phase: 1.24, direction: -1 });
+const tipRaw = sampleRaw(tipEditor.exportState().strands.find((strand) => strand.id === 'D')!);
+console.log(JSON.stringify({ fixture: 'D-tip-angle', restDegrees: angle(tipRaw, 0.295, 0.295), baselineDegrees: angle(constrainHairSamples(tipRaw, head), 0.295, 0.295), experimentalDegrees: angle(experimentalConstrainHairSamples(tipRaw, head), 0.295, 0.295) }));
+
+const perturb = (sign: number): HairCollisionSample[] => [
+  { s: 0, point: [0, 0.25, 0] },
+  { s: 0.005, point: [sign * 1e-7, 0.245, 0] },
+  { s: 0.01, point: [sign * 1e-7, 0.24, 0] },
+];
+const positive = perturb(1), negative = perturb(-1);
+console.log(JSON.stringify({
+  fixture: 'near-normal-perturbation', inputTipDeltaMm: pointDistance(positive.at(-1)!.point, negative.at(-1)!.point) * 1000,
+  baselineTipDeltaMm: pointDistance(constrainHairSamples(positive, head).at(-1)!.point, constrainHairSamples(negative, head).at(-1)!.point) * 1000,
+  experimentalTipDeltaMm: pointDistance(experimentalConstrainHairSamples(positive, head).at(-1)!.point, experimentalConstrainHairSamples(negative, head).at(-1)!.point) * 1000,
+}));
+
+// Compare relative distances in an unselected suffix before/after re-curl.
+const suffixEditor = new HairEditor(createDemoHairState());
+suffixEditor.curlRange('C', { startS: 0.04, endS: 0.4, radius: 0.025, pitch: 0.08, phase: 0.3, direction: 1 });
+const suffixBefore = sampleRaw(suffixEditor.exportState().strands.find((strand) => strand.id === 'C')!);
+const suffixStart = 0.0517488088645041, suffixEnd = suffixStart + 0.05;
+if (!suffixEditor.curlRange('C', { startS: suffixStart, endS: suffixEnd, radius: 0.025, pitch: 0.08, phase: 0.3, direction: -1 }).changed) throw new Error('Suffix fixture re-curl failed');
+const suffixAfter = sampleRaw(suffixEditor.exportState().strands.find((strand) => strand.id === 'C')!);
+const maxSuffixPairChange = (before: readonly HairCollisionSample[], after: readonly HairCollisionSample[]) => {
+  let max = 0;
+  const selected = suffixBefore.filter((item) => item.s >= suffixEnd);
+  const at = (values: readonly HairCollisionSample[], s: number) => {
+    const value = values.find((item) => Math.abs(item.s - s) < 1e-10);
+    if (!value) throw new Error(`Missing suffix sample at ${s}`);
+    return value.point;
+  };
+  for (let i = 0; i < selected.length; i += 1) for (let j = i + 1; j < selected.length; j += 1) {
+    const a = selected[i].s, b = selected[j].s;
+    max = Math.max(max, Math.abs(pointDistance(at(before, a), at(before, b)) - pointDistance(at(after, a), at(after, b))));
+  }
+  return max * 1000;
+};
+console.log(JSON.stringify({
+  fixture: 'untouched-suffix-after-recurl',
+  restMaxPairChangeMm: maxSuffixPairChange(suffixBefore, suffixAfter),
+  baselineMaxPairChangeMm: maxSuffixPairChange(constrainHairSamples(suffixBefore, head), constrainHairSamples(suffixAfter, head)),
+  experimentalMaxPairChangeMm: maxSuffixPairChange(experimentalConstrainHairSamples(suffixBefore, head), experimentalConstrainHairSamples(suffixAfter, head)),
+}));
 
 // Smallest 3D principal-axis RMS: a shape indicator, not a curl radius.
 const smallestAxisRms = (points: readonly Vec3[]): number => {
