@@ -34,6 +34,7 @@
     "check:legacy-insecure": "node Tools/legacy-insecure-smoke.mjs",
     "check:undefined-storage": "node Tools/undefined-storage-smoke.mjs",
     "check:conflict-backup": "node Tools/conflict-backup-smoke.mjs",
+    "check:blocked-backup": "node Tools/blocked-backup-smoke.mjs",
     "check:conflict-backup-storage": "node Tools/conflict-backup-storage-smoke.mjs",
     "check:conflict-recovery": "node Tools/conflict-recovery-smoke.mjs",
     "check:conflict-recovery-storage": "node Tools/conflict-recovery-storage-smoke.mjs"
