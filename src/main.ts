@@ -87,6 +87,9 @@ function startApp(): void {
   };
 
   let storageProtected = false;
+  // Only a transient read failure may later be cleared by proving every
+  // source absent. Corruption and observed conflicts require recovery instead.
+  let emptyReadRecoveryEligible = false;
   let storageToken: StorageToken = { current: undefined, legacy: undefined };
   let storageConflict = false;
   let hasUnsavedChanges = false;
@@ -95,6 +98,7 @@ function startApp(): void {
   const saveQueue = new SaveQueue();
   function protectLegacyConflict(): void {
     storageProtected = true;
+    emptyReadRecoveryEligible = false;
     storageConflict = true;
     showStorageWarning('無法確認舊版存檔與目前存檔是否一致，已暫停儲存以保護資料。');
   }
@@ -149,6 +153,7 @@ function startApp(): void {
       const indexedHistory = parseEditorHistory(stored ?? '');
       if (stored !== undefined && !indexedHistory) {
         storageProtected = true;
+        emptyReadRecoveryEligible = false;
         appStatus.textContent = '本機存檔無法讀取；已暫停自動儲存以保護資料';
         showStorageWarning('本機存檔無法讀取，已暫停儲存以保護資料。');
         return undefined;
@@ -156,6 +161,7 @@ function startApp(): void {
       if (indexedHistory) {
         if (!canRenderHistory(indexedHistory)) {
           storageProtected = true;
+          emptyReadRecoveryEligible = false;
           showStorageWarning('此樣板暫不能安全顯示存檔；已暫停儲存以保護資料。');
           return undefined;
         }
@@ -188,11 +194,13 @@ function startApp(): void {
         const history = parseEditorHistory(raw);
         if (!history) {
           storageProtected = true;
+          emptyReadRecoveryEligible = false;
           showStorageWarning('舊存檔無法讀取，已暫停儲存以保護資料。');
           return undefined;
         }
         if (!canRenderHistory(history)) {
           storageProtected = true;
+          emptyReadRecoveryEligible = false;
           showStorageWarning('此樣板暫不能安全顯示舊存檔；已暫停儲存以保護資料。');
           return undefined;
         }
@@ -204,17 +212,20 @@ function startApp(): void {
       const legacyState = parseHairState(rawLegacyState);
       if (!legacyState) {
         storageProtected = true;
+        emptyReadRecoveryEligible = false;
         showStorageWarning('舊存檔無法讀取，已暫停儲存以保護資料。');
         return undefined;
       }
       const restored = new HairEditor(legacyState);
       if (!canRenderHistory(restored.exportHistory())) {
         storageProtected = true;
+        emptyReadRecoveryEligible = false;
         showStorageWarning('此樣板暫不能安全顯示舊存檔；已暫停儲存以保護資料。');
         return undefined;
       }
       return { editor: restored, token };
     } catch {
+      if (!storageProtected) emptyReadRecoveryEligible = true;
       storageProtected = true;
       appStatus.textContent = '本機儲存暫時無法讀取，已暫停儲存以保護資料';
       showStorageWarning('本機儲存暫時無法讀取，已暫停儲存以保護資料。');
@@ -870,6 +881,7 @@ function startApp(): void {
     if (cancelled || gesture.tool !== tool) { requestRender(); return; }
     // The final position can arrive only with pointerup (e.g. a fast flick).
     if (tool === 'cut' || tool === 'clip') collectSweep(gesture, tool, event.clientX, event.clientY);
+    if (tool === 'curl' && hasExceededDragThreshold(gesture, { x: event.clientX, y: event.clientY })) gesture.hasDragged = true;
     const rect = renderer.domElement.getBoundingClientRect();
     const releasedInside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
     if (gesture.hit && releasedInside && !gesture.hasDragged && !hasExceededDragThreshold(gesture, { x: event.clientX, y: event.clientY }) && ['select', 'grow', 'tuck', 'ponytail', 'halfup', 'pair', 'braid', 'sweep'].includes(tool)) {
@@ -1231,7 +1243,39 @@ function startApp(): void {
         const restored = await loadPersistedEditor();
         if (graphicsGeneration !== loadGraphicsGeneration || recoverySession !== loadRecoverySession || !graphicsAvailable()) { appStatus.textContent = '畫面中斷，已取消讀取並保留目前髮型'; return; }
         if (saveQueue.revision !== revision) { appStatus.textContent = '讀取期間髮型已改變，保留目前操作'; return; }
-        if (!restored?.editor) { if (!storageProtected) appStatus.textContent = '沒有可讀取的有效儲存資料'; return; }
+        if (!restored?.editor) {
+          if (!restored || !storageProtected || !emptyReadRecoveryEligible) {
+            if (!storageProtected) appStatus.textContent = '沒有可讀取的有效儲存資料';
+            return;
+          }
+          // readEditorHistory alone does not inspect an orphaned source marker.
+          // Verify all IDB keys in one transaction and all legacy local keys;
+          // a later write still performs its own atomic token comparisons.
+          try {
+            const snapshot = await readConflictBackup();
+            if (graphicsGeneration !== loadGraphicsGeneration || recoverySession !== loadRecoverySession || !graphicsAvailable() || saveQueue.revision !== revision) {
+              appStatus.textContent = '檢查期間髮型或畫面已改變；原有資料已保留';
+              return;
+            }
+            if (!storageProtected || !emptyReadRecoveryEligible || storageConflict) return;
+            if (Object.values(snapshot.indexedDb).some((source) => source.kind !== 'missing') ||
+                Object.values(snapshot.localStorage).some((source) => source !== null)) {
+              emptyReadRecoveryEligible = false;
+              showStorageWarning('偵測到本機存檔資料，已繼續暫停儲存以保護資料。');
+              return;
+            }
+            if (!legacyGuardIsCurrent(restored.token.localGuard)) return;
+            storageToken = restored.token;
+            storageProtected = false;
+            storageConflict = false;
+            emptyReadRecoveryEligible = false;
+            clearStorageWarning();
+            appStatus.textContent = '沒有舊存檔；已恢復儲存，目前髮型仍保留';
+          } catch {
+            showStorageWarning('無法確認本機存檔，已繼續暫停儲存以保護資料。');
+          }
+          return;
+        }
         if (!legacyGuardIsCurrent(restored.token.localGuard)) return;
         // A gesture may have started on the old hairstyle while IndexedDB was
         // loading. It must never commit against the newly adopted hairstyle.
@@ -1244,6 +1288,7 @@ function startApp(): void {
         // Clear protection only after a validated snapshot has been accepted and
         // its matching storage token installed; rejected reads stay protected.
         storageProtected = false;
+        emptyReadRecoveryEligible = false;
         clearStorageWarning();
         redraw();
         appStatus.textContent = '已讀取本機儲存與操作歷史';
