@@ -142,13 +142,28 @@ try {
   if (!point) throw new Error('Could not locate original C before existing curls');
   await evaluate(client,"document.querySelector('[data-tool=curl]').click()");
   await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  // A tap and a sub-threshold release must not create curls.
+  for (const dx of [0, 5]) {
+    await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+    await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x+dx,y:point.y,button:'left',clickCount:1});
+    await delay(150);
+    if (await evaluate(client,getHistory)!==seeded) throw new Error('Tap or short movement modified hairstyle');
+  }
+  // A cancelled gesture must stay cancelled even if its final coordinates are far away.
   await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
-  await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x+12,y:point.y,button:'left',buttons:1});
+  await evaluate(client,`document.querySelector('#stage canvas').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:1,pointerType:'mouse',clientX:${point.x+12},clientY:${point.y}}))`);
+  await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x+12,y:point.y,button:'left',clickCount:1});
+  await delay(150);
+  if (await evaluate(client,getHistory)!==seeded) throw new Error('Cancelled gesture modified hairstyle');
+  await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+  // Fast releases may arrive without any intervening pointermove.
   await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x+12,y:point.y,button:'left',clickCount:1});
   await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').curls.length===3)`,'third curl saved');
   const edited=JSON.parse(await evaluate(client,getHistory));
   if (!await evaluate(client,"document.querySelector('#render-warning').hidden")) throw new Error('Edited hairstyle contains hidden hair');
   const changed=edited.current.strands.find(s=>s.id==='C');
+  if (changed.curls[0].direction !== 1) throw new Error('Rightward flick created the wrong curl direction');
   if (JSON.stringify(edited.current.strands.filter(s=>s.id!=='C'))!==JSON.stringify(originalOthers) || JSON.stringify(changed.root)!==JSON.stringify(original.root)) throw new Error('An untargeted guide or root changed');
   const summary=await evaluate(client,`import('/src/arc-length.ts').then(arc=>{
     const before=${JSON.stringify(original)},after=${JSON.stringify(changed)},start=after.curls[0].endS;
@@ -190,7 +205,14 @@ try {
   await evaluate(client,"document.querySelector('#redo').click()");
   await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').curls.length===3)`,'redo after reload');
   if(JSON.stringify(JSON.parse(await evaluate(client,getHistory)).current)!==JSON.stringify(edited.current)) throw new Error('Reload redo changed hairstyle');
-  console.log(`Curl suffix Chromium smoke passed: pointer curl, hidden tail, prefix, other guides, Undo/Redo and reload, matching stage screenshot; max pair error ${(summary.error*1000).toFixed(6)} mm`);
+  await evaluate(client,"document.querySelector('#undo').click();document.querySelector('[data-tool=curl]').click()");
+  await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').curls.length===2)`,'undo before leftward flick');
+  await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+  await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x-12,y:point.y,button:'left',clickCount:1});
+  await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').curls.length===3)`,'leftward flick saved');
+  if (JSON.parse(await evaluate(client,getHistory)).current.strands.find(s=>s.id==='C').curls[0].direction !== -1) throw new Error('Leftward flick created the wrong curl direction');
+  console.log(`Curl suffix Chromium smoke passed: no-move left/right flick, tap, short movement, synthetic cancellation, hidden tail, prefix, other guides, Undo/Redo and reload, matching stage screenshot; max pair error ${(summary.error*1000).toFixed(6)} mm`);
 } finally {
   client?.close(); await stop(chrome); await stop(vite);
   if(profile) await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});

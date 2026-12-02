@@ -870,6 +870,7 @@ function startApp(): void {
     if (cancelled || gesture.tool !== tool) { requestRender(); return; }
     // The final position can arrive only with pointerup (e.g. a fast flick).
     if (tool === 'cut' || tool === 'clip') collectSweep(gesture, tool, event.clientX, event.clientY);
+    if (tool === 'curl' && hasExceededDragThreshold(gesture, { x: event.clientX, y: event.clientY })) gesture.hasDragged = true;
     const rect = renderer.domElement.getBoundingClientRect();
     const releasedInside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
     if (gesture.hit && releasedInside && !gesture.hasDragged && !hasExceededDragThreshold(gesture, { x: event.clientX, y: event.clientY }) && ['select', 'grow', 'tuck', 'ponytail', 'halfup', 'pair', 'braid', 'sweep'].includes(tool)) {
