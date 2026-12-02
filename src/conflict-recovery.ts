@@ -138,14 +138,21 @@ function openExistingDatabase(): Promise<IDBDatabase> {
     const request = indexedDB.open(databaseName);
     let creating = false;
     let settled = false;
+    // An open queued behind a blocked deletion may never receive onblocked.
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('讀取本機存檔逾時，請關閉其他頁面後重試'));
+    }, 10_000);
     request.onupgradeneeded = () => { creating = true; request.transaction?.abort(); };
-    request.onblocked = () => { if (!settled) { settled = true; reject(new Error('本機存檔被其他頁面封鎖')); } };
+    request.onblocked = () => { if (!settled) { settled = true; clearTimeout(timer); reject(new Error('本機存檔被其他頁面封鎖')); } };
     request.onerror = () => {
-      if (!settled) { settled = true; reject(creating ? new MissingRecoveryDatabaseError('沒有可恢復的本機資料庫') : request.error ?? new Error('本機存檔無法開啟')); }
+      if (!settled) { settled = true; clearTimeout(timer); reject(creating ? new MissingRecoveryDatabaseError('沒有可恢復的本機資料庫') : request.error ?? new Error('本機存檔無法開啟')); }
     };
     request.onsuccess = () => {
       if (settled) { request.result.close(); return; }
       settled = true;
+      clearTimeout(timer);
       if (!request.result.objectStoreNames.contains(storeName)) { request.result.close(); reject(new Error('本機存檔結構無法讀取')); return; }
       resolve(request.result);
     };
