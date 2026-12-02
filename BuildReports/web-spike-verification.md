@@ -19,6 +19,7 @@
 | 本機 Web server | PASS | Vite 在 127.0.0.1:5173 回應 HTML、manifest、service worker |
 | 本機 Chromium browser smoke | PASS | 2026-10-30：`npm run check:browser` 以 430×932 headless Chromium、DevTools Protocol 啟動本機 Vite，確認 canvas=1、`Rest arc s` overlay、模擬單指拖動及雙指 pinch 後畫面有變化；820×1180 tablet CSS layout 有單一 canvas、4 欄工具格及 ≥44px touch targets；按儲存後 IndexedDB v2 history 可讀回，重載後會自動讀回；待 Service Worker 接管後斷網重載仍可載入 canvas，且無 app runtime／console error（Vite 的預期 HMR 斷線訊息除外）。並驗證 430×932 直向 phone layout 的文件高度不超出 viewport、七個常用工具及「更多工具」入口存在。此為本機 smoke，不能取代 iPhone／iPad Safari 證據。 |
 | 頭顱碰撞展示層 | IMPLEMENTED | 以橢球 collider 保留髮根，對穿頭的 render／pick centerline 線段插入繞行點及對應 Rest arc `s`；HairState 與歷史資料不會被改寫。數值測試涵蓋示範髮束捲、剪、增長時的中心線及部分髮片三角面；指定範例的可見髮片剪後保形亦已測試。若碰撞路徑無法安全建立，例如舊存檔髮根位於頭內，該束會被隱藏並排除拾取，顯示持續警示，原資料保留；不能聲稱所有情況均已防穿模。 |
+| 捲剪增長的髮片碰撞抽樣 | PASS | 固定種子測試對 A–D 示範導引束各取 60 組捲髮區段與方向，逐組捲→剪→增長，共檢查 720 個非空髮片的完整三角面；沒有發現穿入頭部橢球、路徑失敗或顯示層修改歷史。使用樣板捲髮工具的固定 radius／pitch／phase；不代表所有參數、真人頭模或 Safari 真機均通過。 |
 | 直向工具版面 | IMPLEMENTED | 常用工具及「更多工具」保留直接入口，餘下工具使用 modal drawer。桌面 Chromium 的 430×932 一般畫面、430×650 短畫面及 430×700 顯示存檔警告時，主要按鈕均可直接點按；430×480 同時顯示兩個警告時，模擬觸控拖動可捲到所有工具，沒有誤切工具或改動存檔。Safari 真機可用性仍待最後一輪驗證。 |
 | 觸控界面實作 | IMPLEMENTED | `pointerdown/move/up/cancel` 旋轉 3D 畫面；canvas 為 `touch-action: none`，所有按鈕與 select 的實際點按高度至少 44px，並由本機 browser smoke 檢查 |
 | 自由檢視手勢 | IMPLEMENTED | 單指可水平旋轉與上下傾斜；兩指 pinch 可在 0.72–2.2 m 相機距離內縮放；尚未真機驗證手勢細節 |
