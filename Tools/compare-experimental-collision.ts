@@ -3,7 +3,13 @@ import { Line3, Triangle, Vector3 } from 'three';
 import { createDemoHairState, HairEditor, pointAt, type GuideStrand, type Vec3 } from '../src/hair-core';
 import { constrainHairSamples, type HairCollisionSample } from '../src/head-collision';
 import { buildVisibleRibbon } from '../src/visible-ribbon';
-import { experimentalConstrainHairSamples } from './experimental-tangent-routing';
+import { experimentalConstrainHairSamples as tangentRoute } from './experimental-tangent-routing';
+import { experimentalConstrainHairSamples as reflectionRoute } from './experimental-reflection-routing';
+
+declare const process: { argv: readonly string[] };
+const useReflection = process.argv.includes('--reflection');
+const experimentalConstrainHairSamples = useReflection ? reflectionRoute : tangentRoute;
+console.log(JSON.stringify({ route: useReflection ? 'reflection' : 'tangent', experimental: true }));
 
 const head = { center: [0, 0, 0] as const, radii: [0.22, 0.2464, 0.2024] as const, clearance: 0.018 };
 const delta = (a: Vec3, b: Vec3) => a.map((v, i) => v - b[i]);
@@ -72,18 +78,45 @@ const firstTurn = (samples: readonly HairCollisionSample[]) => samples.filter(({
 console.log(JSON.stringify({ fixture: 'D-volume', restAxisRmsMm: smallestAxisRms(firstTurn(flatRaw)) * 1000, baselineAxisRmsMm: smallestAxisRms(firstTurn(flatBase)) * 1000, experimentalAxisRmsMm: smallestAxisRms(firstTurn(flatTrial)) * 1000 }));
 
 let seed = 532193, checked = 0, hidden = 0, crossing = 0;
+let volumeCount = 0, worse = 0, sumBase = 0, sumTrial = 0, minTrial = Infinity;
+let worstCase: unknown;
+let biggestRegression: { difference: number; id: string; startS: number; endS: number; direction: number; baseRatio: number; trialRatio: number } | undefined;
 const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
 const origin = new Vector3();
 for (let i = 0; i < 240; i += 1) {
   const ed = new HairEditor(createDemoHairState()), id = ['A', 'B', 'C', 'D'][i % 4], originalLength = make(id).length;
   const startS = 0.006 + random() * (originalLength - 0.065);
   const endS = Math.min(originalLength, startS + (random() < 0.5 ? 0.05 : originalLength - startS));
-  if (!ed.curlRange(id, { startS, endS, radius: 0.025, pitch: 0.08, phase: 0.3, direction: random() < 0.5 ? -1 : 1 }).changed) throw new Error('Fixture curl failed');
+  const direction = random() < 0.5 ? -1 : 1;
+  if (!ed.curlRange(id, { startS, endS, radius: 0.025, pitch: 0.08, phase: 0.3, direction }).changed) throw new Error('Fixture curl failed');
   for (let stage = 0; stage < 3; stage += 1) {
     if (stage === 1 && !ed.cutAt(id, 0.01 + random() * (originalLength - 0.011)).changed) throw new Error('Fixture cut failed');
     if (stage === 2 && !ed.growBy(id, 0.05).changed) throw new Error('Fixture growth failed');
     const strand = ed.exportState().strands.find((item) => item.id === id)!;
-    const samples = experimentalConstrainHairSamples(sampleRaw(strand), head);
+    const raw = sampleRaw(strand);
+    const samples = experimentalConstrainHairSamples(raw, head);
+    if (stage === 0 && endS - startS >= 0.12) {
+      const baseline = constrainHairSamples(raw, head);
+      const range = (arr: readonly HairCollisionSample[]) => arr.filter(({ s }) =>
+        s >= Math.ceil(startS / 0.005) * 0.005 - 1e-10 &&
+        s <= Math.floor(Math.min(endS, startS + 0.176) / 0.005) * 0.005 + 1e-10 &&
+        Math.abs(s / 0.005 - Math.round(s / 0.005)) < 1e-8).map(({ point }) => point);
+      const rawR = smallestAxisRms(range(raw)), baseR = smallestAxisRms(range(baseline)), trialR = smallestAxisRms(range(samples));
+      if (rawR > 1e-8) {
+        const baseRatio = baseR / rawR, trialRatio = trialR / rawR;
+        volumeCount += 1;
+        sumBase += baseRatio; sumTrial += trialRatio;
+        if (trialRatio < minTrial) {
+          minTrial = trialRatio;
+          worstCase = { id, startS, endS, direction, baseRatio, trialRatio };
+        }
+        const difference = Math.abs(trialR - rawR) - Math.abs(baseR - rawR);
+        if (difference > 0) {
+          worse += 1;
+          if (!biggestRegression || difference > biggestRegression.difference) biggestRegression = { id, startS, endS, direction, difference, baseRatio, trialRatio };
+        }
+      }
+    }
     const geometry = buildVisibleRibbon(samples, strand.length, 0.006, head);
     if (!geometry.indices.length) { hidden += 1; continue; }
     const point = (index: number) => new Vector3(...head.radii.map((r, axis) => geometry.positions[index * 3 + axis] / r) as [number, number, number]);
@@ -98,3 +131,5 @@ for (let i = 0; i < 240; i += 1) {
 }
 console.log(JSON.stringify({ fixture: 'sampled-720', checked, hidden, crossing, warning: 'experimental; not full renderer, all parameters or device validation' }));
 if (checked !== 720 || hidden || crossing) throw new Error('Experimental collision sample failed');
+
+console.log(JSON.stringify({ fixture: 'volume-matrix', volumeCount, worse, baseAverage: sumBase / volumeCount, trialAverage: sumTrial / volumeCount, minTrial, worstCase, biggestRegression }));
