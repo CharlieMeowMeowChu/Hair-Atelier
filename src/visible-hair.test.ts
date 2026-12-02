@@ -45,3 +45,39 @@ it('preserves the displayed prefix while extending beyond a recorded non-grid ta
     expect(Math.hypot(...at(before, s).map((v, n) => v - at(after, s)[n]))).toBeLessThan(0.0005);
   }
 });
+
+it('avoids a near-reversal in a D curl and preserves that prefix after cut and regrowth', () => {
+  const editor = new HairEditor(createDemoHairState());
+  expect(editor.curlRange('D', {
+    startS: 0.07482893221569248, endS: 0.12482893221569248,
+    radius: 0.025, pitch: 0.08, phase: 0.3, direction: -1,
+  }).changed).toBe(true);
+  const strand = () => editor.exportState().strands.find((item) => item.id === 'D')!;
+  const original = visibleHairSamples(strand(), head);
+  let maxAngle = 0;
+  for (let i = 1; i < original.length - 1; i += 1) {
+    if (original[i].s < 0.095 || original[i].s > 0.125) continue;
+    const a = original[i - 1].point, b = original[i].point, c = original[i + 1].point;
+    const incoming = b.map((value, axis) => value - a[axis]);
+    const outgoing = c.map((value, axis) => value - b[axis]);
+    const denominator = Math.hypot(...incoming) * Math.hypot(...outgoing);
+    expect(denominator).toBeGreaterThan(1e-14);
+    const dot = incoming.reduce((sum, value, axis) => sum + value * outgoing[axis], 0) / denominator;
+    maxAngle = Math.max(maxAngle, Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI);
+  }
+  // A 170° reversal was found in a collision-routing prototype. This bound
+  // guards the fixture; it is not a general definition of natural-looking hair.
+  expect(maxAngle).toBeLessThan(100);
+  const cut = 0.1173;
+  expect(editor.cutAt('D', cut).changed).toBe(true);
+  const cutSamples = visibleHairSamples(strand(), head);
+  expect(editor.growBy('D', 0.05).changed).toBe(true);
+  const grownSamples = visibleHairSamples(strand(), head);
+  for (let i = 0; i <= 100; i += 1) {
+    const s = cut * i / 100;
+    for (const samples of [cutSamples, grownSamples]) {
+      const expected = at(original, s), actual = at(samples, s);
+      expect(Math.hypot(...actual.map((value, axis) => value - expected[axis]))).toBeLessThanOrEqual(0.0005);
+    }
+  }
+});
