@@ -29,6 +29,7 @@ node /tmp/hair-measure-collision-shape.cjs
 - 第三個方向框架試驗在 720 個抽樣髮片未檢出穿頭，但不能採用：近乎垂直頭皮的兩條輸入，髮尾相差僅 0.0002 mm，試驗輸出竟相差約 20.03 mm；另一個 D 捲髮髮尾的轉角，Rest 約 5.83°、現行顯示約 5.92°、試驗約 88.14°。已將這兩個現行方法通過、試驗失敗的反例加入回歸測試。試驗加大向外偏移雖可改善一個捲圈的立體量度，但畫面中直髮明顯向外翹起；不可以用改善數值代替視覺及其他驗收。
 - 最小主軸 RMS 不足以單獨判斷捲圈保形：另一指定 D 束在 0.125–0.295 m 的取樣中，Rest 約 9.07 mm、方向框架試驗約 8.40 mm（約 92.6%）；但同一批點相對 Rest 的最大兩點距離變化仍約 27.44 mm，現行顯示約 58.57 mm。比較工具新增 `D-volume-blind-spot` 輸出；兩點距離可排除整體平移與旋轉，但不是正式剪後前綴 0.5 mm 驗收或通用視覺標準。
 - 額外發現現行顯示層的局部重捲後段仍可變形：指定 C 案例中，未選後段的 Rest 兩點距離變化接近 0 mm，但現行顯示最大變化約 85.52 mm，方向框架試驗約 38.31 mm。這是重捲後未選後段的顯示形狀比較，不是剪後保留前綴的 0.5 mm 正式 Gate 2 測試；兩者均未達到可視後段形狀保持的目的。
+- 新的隔離剛體旋轉試驗以不動前綴、對齊入向切線及掃描捲段方向保持後段兩點距離。六個固定例子的捲後尾段近乎剛體，但同一 C 束的 300 次局部重捲中，依整段後髮選角有 60 次改變角度或前綴偏差超過 0.5 mm，另有 7 次找不到安全角；最大抽樣前綴位移約 148.44 mm。改用固定 0.20 m 假想延續選角後，該 300 次抽樣未出現重選角或前綴超過 0.5 mm，最大約 0.1173 mm；但簡單碰撞回退造成 14 組有超過 100° 轉角、18 組有局部線段超過材料步長 2 倍，最大約 163.03°／3.85 倍。100°／2 倍是試驗紅旗而非產品驗收線；兩個試驗均不可接入遊戲。這些數字只涉及指定數值場景，不能代表完整畫面、所有髮型或裝置驗收。
 - 可執行的隔離試驗放在 `Tools/experimental-tangent-routing.ts`，不被遊戲載入。以下命令比較現行與試驗路徑；720 個抽樣只覆蓋指定示範參數，亦不是完整渲染器、所有參數或裝置驗證：
 
   ```bash
@@ -37,6 +38,8 @@ node /tmp/hair-measure-collision-shape.cjs
   node /tmp/hair-compare-experiment.cjs --reflection
   node /tmp/hair-compare-experiment.cjs --frame
   node /tmp/hair-compare-experiment.cjs --frame --bias=0.5
+  ./node_modules/.bin/esbuild Tools/experimental-rigid-curl-validation.ts --bundle --platform=node --format=cjs --outfile=/tmp/hair-rigid-validation.cjs
+  node /tmp/hair-rigid-validation.cjs
   ```
 
 - 後續需保留原窄接縫反例作獨立幾何測試，另驗證實際渲染、剪後保捲、增長、舊存檔、更多方向及參數，再量度 iPhone／iPad 效能；如無法安全保持原需求，須按總規格處理。
