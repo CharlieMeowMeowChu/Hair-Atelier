@@ -46,6 +46,7 @@
 | PWA 基礎 | IMPLEMENTED | manifest、內建 SVG app icon／favicon、iOS standalone／status-bar metadata；正式建置為整套 shell 產生內容版本與完整性值，安裝完成後才可離線使用；新版等待舊受控分頁關閉後啟用。開發模式仍使用 runtime cache。未做 Safari 離線或加入主畫面真機驗證。 |
 | 本機儲存／讀取 | IMPLEMENTED | 每次有效髮型操作與 Undo／Redo 寫入 IndexedDB `hair-atelier/editor-history/current-v4`；一般新編輯保留最多 20 步 Undo；現行格式可保留既有存檔的 Undo／Redo 合計最多 40 筆快照，讀取會驗證每個 history snapshot；舊 localStorage v2、v1 history 與 v1 single HairState 會兼容讀取，並在下次儲存或編輯時寫入 IndexedDB；舊 key 保留不刪除；未做 Safari 重開真機驗證 |
 | 啟動讀檔保護 | PASS | 桌面 Chromium 延遲 IndexedDB 開啟期間，儲存、重設及畫布操作被暫停；讀取完成後原存檔與原髮長保留並恢復操作。此為本機模擬，並非 Safari 真機測試。 |
+| 本機儲存開啟阻塞 | PASS | 隔離桌面 Chromium 實際以另一分頁保留資料庫連線並排入刪除，驗證新頁讀取等待最多 10 秒後顯示保護警示、原存檔不被改寫；另測試排隊開啟遲到時不會重建資料庫、遲到連線關閉，以及恢復後手動讀取。此為自動化測試，非 Safari 真機驗證。 |
 | 讀檔失敗後恢復 | PASS | 桌面 Chromium 模擬 IndexedDB 暫時讀取失敗，原存檔保留；恢復後手動讀入有效髮型，修改及儲存，重載仍保留修改。修正前同一測試失敗；損壞存檔及跨分頁衝突保護仍通過。這是本機模擬，並非 Safari 真機測試。 |
 | 舊版 localStorage 與新版存檔衝突 | PASS | 隔離 Chromium 驗證舊頁於遷移前、提交期間、遷移後及新版關閉期間修改舊鍵時，可偵測並保護資料；重載／手動讀取不會靜默解除衝突保護。亦測試較高優先鍵新增、來源標記損壞及值為 undefined、缺少 crypto.subtle 時的精確本機備援；並非 Safari 或實際區網 HTTP 真機測試。 |
 | 損壞的 IndexedDB 存檔及跨頁保護 | PASS | 在隔離 Chromium 中，分別讓 v4／v3／v2 鍵存在但值為 undefined，確認啟動、儲存及讀取不會將其當作缺席或覆蓋；另測試另一分頁在讀取後加入該值，三種版本均拒絕寫入並保留來源；未儲存髮型與 Undo 歷史仍可備份。非 Safari 真機測試。 |
@@ -83,6 +84,7 @@
 - 待修正：捲髮工具在快速拖動時，若瀏覽器只交付按下及放開位置、沒有中間 move 事件，目前可能不提交捲髮；隔離 Chromium 已重現，Safari 真機未測。
 - 待修正：啟動時本機儲存暫時不可用，其後恢復且確實沒有舊存檔時，手動讀取仍無法解除儲存保護；當前操作可下載備份，但無法直接儲存。需要在確認所有來源及標記後安全恢復，並保留跨分頁保護。
 - 瀏覽器若沒有恢復 WebGL，或渲染因其他原因拋錯，畫面維持提示並暫停編輯，仍可嘗試儲存；首次建立 WebGLRenderer 失敗時可重新載入或唯讀下載本機備份，能否重新載入成功取決於瀏覽器及裝置；之後其他初始化步驟拋錯未在此回歸範圍內。指定 iPhone／iPad 的中斷恢復未測。
+- IndexedDB 開啟超過 10 秒會保守進入儲存保護，可在阻塞解除後重試；獨立的衝突備份資料庫讀取不受此超時保護，若其開啟請求排隊可能仍會等待。Safari 的實際時序尚未驗證。
 - 從既有 20＋20 步歷史移動出單側超過 20 筆的 v4 存檔後，舊版程式可能無法讀取並會啟用存檔保護；一般跨分頁寫入衝突已在桌面測試，這個特定情況尚未以新舊程式同時開啟實測。
 - 衝突備份不會自動合併版本；主要存檔和已保留備份分別讀取，並非跨所有來源的單一原子快照。可在程式內選擇可安全讀取的本機來源或已保留的版本，但目前未提供下載 JSON 的匯入。若 IDB 有無法無損編碼的資料類型會拒絕匯出並保留原資料；iPhone／iPad Safari 下載未測。
 - localStorage 與 IndexedDB 不支援共同原子交易；來源標記與新版存檔在 IndexedDB 內原子保存，並於提交後、跨頁事件、回前景及重載時核對舊鍵。既有 v4 沒來源標記，或標記被單獨刪除時，建立基準前的新舊次序無法推斷；偵測衝突後暫停儲存，玩家可選擇可安全讀取的版本，但不會自動合併。缺少加密 API 時使用精確原文備援，佔用本機額外空間；空間不足會拒絕寫入。
@@ -126,6 +128,7 @@ npm run check:compact-viewport
 npm run check:twenty-guides
 npm run check:curl-suffix
 npm run check:startup-browser
+npm run check:blocked-storage
 npm run check:startup-backup
 npm run check:growth-budget
 ```
