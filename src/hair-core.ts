@@ -1,5 +1,5 @@
 import { assessActionIntent } from './constraint-graph';
-import { curlContinuationFrame, restPointAt } from './arc-length';
+import { curlContinuationFrame, restPointAt, transportCurlSuffix, type CurlSuffixReference } from './arc-length';
 import { effectiveCurlIntervals, terminalRecordedCurlIndex, restArcToleranceMeters } from './arc-boundaries';
 
 export type Vec3 = readonly [number, number, number];
@@ -589,6 +589,10 @@ export class HairEditor {
     // sorted. Preserve their original order on each side of the new range.
     const before: CurlSegment[] = [];
     const after: CurlSegment[] = [];
+    const afterReferences: { sourceIndex: number; afterIndex: number; splitFrame?: { readonly roll: number; readonly tangent: Vec3 } }[] = [];
+    const beforeReferences: { sourceIndex: number; beforeIndex: number; splitEnd?: number }[] = [];
+    const dormantBefore: number[] = [];
+    const dormantAfter: number[] = [];
     const effective = new Map(effectiveCurlIntervals(strand).map((entry) => [entry.index, entry.curl]));
     for (let index = 0; index < strand.curls.length; index += 1) {
       const existing = strand.curls[index];
@@ -596,25 +600,63 @@ export class HairEditor {
       if (!interval) {
         // A fully covered raw record still belongs to the saved hairstyle.
         // Keep it; the candidate validation below rejects unsafe placement.
-        (existing.startS < limited.startS ? before : after).push(existing);
+        if (existing.startS < limited.startS) { dormantBefore.push(before.length); before.push(existing); }
+        else { dormantAfter.push(after.length); after.push(existing); }
         continue;
       }
       if (interval.endS <= limited.startS) {
+        beforeReferences.push({ sourceIndex: index, beforeIndex: before.length });
         before.push(existing);
         continue;
       }
       if (interval.startS >= limited.endS) {
+        afterReferences.push({ sourceIndex: index, afterIndex: after.length });
         after.push(existing);
         continue;
       }
-      if (interval.startS < limited.startS) before.push({ ...existing, endS: limited.startS });
+      if (interval.startS < limited.startS) {
+        beforeReferences.push({ sourceIndex: index, beforeIndex: before.length, splitEnd: limited.startS });
+        before.push({ ...existing, endS: limited.startS });
+      }
       if (interval.endS > limited.endS) {
         const frame = curlContinuationFrame(strand, limited.endS);
         if (!frame) return { changed: false, reason: '無法安全保留原有捲髮後段', strandId };
+        afterReferences.push({ sourceIndex: index, afterIndex: after.length, splitFrame: frame });
         after.push({ ...existing, startS: limited.endS, frameRoll: frame.roll });
       }
     }
-    const updated = { ...strand, curls: [...before, limited, ...after] };
+    const draft = { ...strand, curls: [...before, limited, ...after] };
+    const afterOffset = before.length + 1;
+    const active = new Map(effectiveCurlIntervals(draft).map((entry) => [entry.index, entry.curl]));
+    // An inactive old interval must not become visible after rearranging the
+    // retained records. Preserve it as-is or reject the edit without a write.
+    if (dormantBefore.some((index) => active.has(index)) || dormantAfter.some((index) => active.has(afterOffset + index))) {
+      return { changed: false, reason: '無法安全套用此捲髮範圍，原髮型已保留', strandId };
+    }
+    // Schema-tolerated raw overlaps can change effective boundaries after an
+    // edit. Refuse if any retained part would grow, shrink or become active.
+    // Boundaries are copied from stored values or the requested edit; even a
+    // tiny shift can change phase substantially for a very short-pitch curl.
+    const sameBoundary = (left: number, right: number) => left === right;
+    for (const reference of beforeReferences) {
+      const original = effective.get(reference.sourceIndex);
+      const retained = active.get(reference.beforeIndex);
+      if (!original || !retained || !sameBoundary(original.startS, retained.startS) || !sameBoundary(reference.splitEnd ?? original.endS, retained.endS)) {
+        return { changed: false, reason: '無法安全套用此捲髮範圍，原髮型已保留', strandId };
+      }
+    }
+    for (const reference of afterReferences) {
+      const original = effective.get(reference.sourceIndex);
+      const retained = active.get(afterOffset + reference.afterIndex);
+      if (!original || !retained || !sameBoundary(reference.splitFrame ? limited.endS : original.startS, retained.startS) || !sameBoundary(original.endS, retained.endS)) {
+        return { changed: false, reason: '無法安全套用此捲髮範圍，原髮型已保留', strandId };
+      }
+    }
+    const references: CurlSuffixReference[] = afterReferences.map(({ sourceIndex, afterIndex, splitFrame }) => ({
+      sourceIndex, targetIndex: afterOffset + afterIndex, ...(splitFrame ? { splitFrame } : {}),
+    }));
+    const updated = transportCurlSuffix(strand, draft, limited.endS, references);
+    if (!updated) return { changed: false, reason: '無法安全保留原有捲髮後段，原髮型已保留', strandId };
     if (!strandIsValid(updated, true)) return { changed: false, reason: '無法安全套用此捲髮範圍，原髮型已保留', strandId };
     this.saveUndo();
     this.state = replaceStrand(this.state, updated);

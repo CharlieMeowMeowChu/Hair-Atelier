@@ -1,12 +1,12 @@
 # Web Core Spike 驗證紀錄
 
-最新驗證：2026-12-01（香港）。分支：`phase0/environment-readiness`。
+最新驗證：2026-12-02（香港）。分支：`phase0/environment-readiness`。
 
 ## 已通過
 
 | 檢查 | 結果 | 證據 |
 |---|---|---|
-| Core／手勢／效能單元測試 | PASS | Vitest：27 test files、157 tests passed；包括局部 Cut、可調留髮長度電剪、Curl→Cut ≤0.5 mm、Grow 保捲、Undo/Redo、PickProxy 及 ConstraintGraph。新增 W04 Rest arc tests：不同 base／梳髮／分界／側撥下數值 Rest length 對 stored length 誤差 ≤0.05 mm、unit-speed helix、curl 邊界位置／切線連續、Curl→Cut 保留採樣點、局部 curl＋自由尾 Cut→Grow 完整恢復、v1 current／undo／redo 全部遷移至 v2，以及壞 v2 座標拒絕；另有 rendered-line segment→Rest arc `s` 插值、端點 clamp、退化段與最小 ribbon 幾何測試。 |
+| Core／手勢／效能單元測試 | PASS | Vitest：29 test files、181 tests passed；包括局部 Cut、可調留髮長度電剪、Curl→Cut ≤0.5 mm、Grow 保捲、Undo/Redo、PickProxy 及 ConstraintGraph。新增 W04 Rest arc tests：不同 base／梳髮／分界／側撥下數值 Rest length 對 stored length 誤差 ≤0.05 mm、unit-speed helix、curl 邊界位置／切線連續、Curl→Cut 保留採樣點、局部 curl＋自由尾 Cut→Grow 完整恢復、v1 current／undo／redo 全部遷移至 v2，以及壞 v2 座標拒絕；另有 rendered-line segment→Rest arc `s` 插值、端點 clamp、退化段與最小 ribbon 幾何測試。 |
 | Dependency audit | PASS | 2026-10-30：`npm audit --json`（production 與 development dependencies）回報 0 vulnerabilities；唯一 runtime dependency 為 `three@0.180.0`，套件宣告 MIT license。Vitest 已升至 5.0.5 以移除舊測試鏈的漏洞。 |
 | TypeScript typecheck | PASS | `tsc -b` exit 0 |
 | PWA shell 檢查 | PASS | `node Tools/check_pwa.mjs` 驗證 manifest、icon、HTML 引用及 Service Worker 檔案 |
@@ -64,7 +64,7 @@
 
 ## 重疊捲髮樣板
 
-支援選定有限長度重捲已有捲曲的中段；指定測試案例的前綴世界座標及後綴局部捲曲幾何保留，後綴世界位置可以隨中段改變。v4 獨立存檔記錄後段取向，舊存檔沿用原算法。桌面 Chromium smoke 實際透過畫布選取 C 髮束中段、選 5 cm 重捲，檢查三段捲髮資料、其他束不變、Undo／Redo、IndexedDB 與重載一致。另已發現多段局部捲髮的後綴幾何反例，見下方待修正項目；實際 iPhone／iPad 操作及完整造型驗收仍待驗證。
+支援選定有限長度重捲已有捲曲的中段；前綴世界座標保持，未選後綴以同一剛體方向變換接續，局部捲曲幾何及物理參數保留。v4 的 `frameRoll` 只在新操作時記錄後段取向；未編輯的舊存檔仍沿用原算法。桌面 Chromium 實際透過畫布在已有兩段捲髮前新增一段，檢查其他束、未選後綴及隱藏尾的相對幾何、Undo／Redo、IndexedDB 及重載前後畫面一致。此為指定合成案例；實際 iPhone／iPad 操作及完整造型驗收仍待驗證。
 
 剪短後重捲到可見髮尾時，會保留已記錄的隱藏尾段，無論原本是直髮還是捲髮；增長時接續恢復，其位置可隨前段重捲而改變。增長超過已記錄末端時，才按照該末端的直髮或捲髮形狀續長。
 
@@ -79,7 +79,7 @@
 - 新增髮型操作會先在獨立副本執行並檢查新狀態；超出目前原型安全預算或不符合存檔格式時會拒絕並保留原有資料。既有已驗證的 Undo／Redo 歷史不被丟棄。編輯候選保留獨立狀態及歷史陣列，已保存的私有歷史快照共用；測試涵蓋兩份 editor 分別編輯／Undo／Redo、失敗與外部資料隔離。仍須驗證新狀態，指定 iPhone／iPad 的延遲與記憶體成本未量測；此保護不是最終產品髮型複雜度標準。
 - 本機 Node 24.22.3 的合成壓力基準（1,000 個捲段、4 束、20 Undo＋20 Redo，各預熱 5 次、量測 20 次）：候選剪髮中位數約 93.87→8.99 ms，無變更操作約 81.58→0.92 ms；分別在修改前 commit `9eb4a20` 與修改後量測。資料與歷史均為合成，結果受機器負載影響，不含儲存或網格重建，不代表瀏覽器／真機效能。此環境 Node 版本與專案鎖定的 24.19.0 不同，測試與 build 均在 24.22.3 執行。
 - 已修正容差內重疊紀錄重捲後可能無法讀回，以及未選中捲段被誤改方向的問題；重捲依有效區間判斷，保留其他原始紀錄的順序並在提交前驗證資料。若無法安全保留重疊紀錄，該次操作會顯示原因並保留原髮型；此特殊情況尚未支援成功重捲。
-- 待修正：對 C 依次捲 9–19 cm（反向）、24–34 cm（正向），再捲 2–7 cm（反向），半徑 2.5 cm、pitch 8 cm、phase 0.3；未選後段的 7 cm 與 39.5 cm 兩點距離由約 162.33 mm 變成 86.65 mm，顯示後段整體相對形狀改變。此為本機資料層重現，不是剪後 CurlLock 的量測；需檢查連續框架並保留既有後段幾何。
+- 已修正多段局部捲髮後段變形：原反例未選後段的兩點距離由約 162.33 mm 變成 86.65 mm；修正後資料測試驗證整段含隱藏尾的多點距離、切線關係及方向，並以 v1–v4 固定座標檢查舊存檔 current／Undo／Redo 不變。無法安全保持極端容差資料時會拒絕操作並保留原狀；這些測試不代替真機或完整髮量驗收。
 - 待修正：捲髮工具在快速拖動時，若瀏覽器只交付按下及放開位置、沒有中間 move 事件，目前可能不提交捲髮；隔離 Chromium 已重現，Safari 真機未測。
 - 待修正：啟動時本機儲存暫時不可用，其後恢復且確實沒有舊存檔時，手動讀取仍無法解除儲存保護；當前操作可下載備份，但無法直接儲存。需要在確認所有來源及標記後安全恢復，並保留跨分頁保護。
 - 瀏覽器若沒有恢復 WebGL，或渲染因其他原因拋錯，畫面維持提示並暫停編輯，仍可嘗試儲存；首次建立 WebGLRenderer 失敗時可重新載入或唯讀下載本機備份，能否重新載入成功取決於瀏覽器及裝置；之後其他初始化步驟拋錯未在此回歸範圍內。指定 iPhone／iPad 的中斷恢復未測。
@@ -124,6 +124,7 @@ npm run check:multitouch-browser
 npm run check:load-gesture-race
 npm run check:compact-viewport
 npm run check:twenty-guides
+npm run check:curl-suffix
 npm run check:startup-browser
 npm run check:startup-backup
 npm run check:growth-budget

@@ -548,7 +548,21 @@ it('preserves an untouched curl whose raw start overlaps the prior curl only wit
   expect(referenceEditor.curlRange('C', replacement).changed).toBe(true);
   const actual = actualEditor.exportState().strands.find((strand) => strand.id === 'C')!;
   const reference = referenceEditor.exportState().strands.find((strand) => strand.id === 'C')!;
-  expect(actual.curls.find((curl) => curl.radius === next.radius)).toEqual(next);
+  const transported = actual.curls.find((curl) => curl.radius === next.radius)!;
+  const { frameRoll, ...physicalParameters } = transported;
+  expect(physicalParameters).toEqual(next);
+  expect(Number.isFinite(frameRoll)).toBe(true);
+  // The optional frame transports the existing shape; it must preserve the
+  // untouched curl's internal distances while allowing a rigid change of pose.
+  const prior = original!.strands.find((strand) => strand.id === 'C')!;
+  const samples = Array.from({ length: 21 }, (_, index) => first.endS + (next.endS - first.endS) * index / 20);
+  for (const a of samples) for (const b of samples) {
+    const oldA = restPointAt(prior, a), oldB = restPointAt(prior, b);
+    const newA = restPointAt(actual, a), newB = restPointAt(actual, b);
+    const oldDistance = Math.hypot(...oldA.map((value, index) => value - oldB[index]));
+    const newDistance = Math.hypot(...newA.map((value, index) => value - newB[index]));
+    expect(Math.abs(oldDistance - newDistance)).toBeLessThan(1e-7);
+  }
   for (const s of [0.21, 0.25, 0.3, 0.35]) {
     const a = restPointAt(actual, s), b = restPointAt(reference, s);
     expect(Math.hypot(...a.map((value, index) => value - b[index]))).toBeLessThan(1e-7);

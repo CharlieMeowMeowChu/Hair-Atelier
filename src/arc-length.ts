@@ -20,6 +20,8 @@ interface HelixSegment {
   readonly startS: number;
   readonly endS: number;
   readonly start: Vec3;
+  /** Exact frame input used at construction; do not reconstruct across basis thresholds. */
+  readonly incomingTangent: Vec3;
   readonly axis: Vec3;
   readonly normal: Vec3;
   readonly binormal: Vec3;
@@ -51,6 +53,10 @@ function cross(left: Vec3, right: Vec3): Vec3 {
     left[2] * right[0] - left[0] * right[2],
     left[0] * right[1] - left[1] * right[0],
   ];
+}
+
+function dot(left: Vec3, right: Vec3): number {
+  return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
 }
 
 function length(value: Vec3): number {
@@ -120,7 +126,7 @@ function makeHelix(start: Vec3, startS: number, curl: CurlSegment, incomingTange
   const normal = add(scale(radialOffsetBasis, Math.cos(curl.phase)), scale(radialDerivativeBasis, -Math.sin(curl.phase)));
   const binormal = add(scale(radialOffsetBasis, Math.sin(curl.phase)), scale(radialDerivativeBasis, Math.cos(curl.phase)));
   return {
-    kind: 'helix', startS, endS: curl.endS, start, axis, normal, binormal,
+    kind: 'helix', startS, endS: curl.endS, start, incomingTangent, axis, normal, binormal,
     radius: curl.radius, turnLength, phase: curl.phase, direction: curl.direction,
   };
 }
@@ -174,8 +180,107 @@ export function curlContinuationFrame(strand: GuideStrand, splitS: number): { re
   const q = scale(projected, 1 / projectedLength);
   const base = orthogonal(tangent);
   const perpendicular = cross(tangent, base);
-  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   return { roll: Math.atan2(dot(q, perpendicular), dot(q, base)), tangent, point: helixPoint(segment, splitS) };
+}
+
+/** Original source and destination of a retained curl after an interval edit. */
+export interface CurlSuffixReference {
+  readonly sourceIndex: number;
+  readonly targetIndex: number;
+  /** A curl split at the edit boundary has a different incoming local frame. */
+  readonly splitFrame?: { readonly roll: number; readonly tangent: Vec3 };
+}
+
+/**
+ * Transport every retained curl with the same proper rotation. Recomputing
+ * each frame independently from a world axis bends the unchanged suffix.
+ * Only edit-time metadata changes; old saved strands keep their evaluator.
+ */
+export function transportCurlSuffix(
+  original: GuideStrand,
+  edited: GuideStrand,
+  boundaryS: number,
+  references: readonly CurlSuffixReference[],
+): GuideStrand | undefined {
+  if (references.length === 0) return edited;
+  if (!Number.isFinite(boundaryS) || boundaryS < 0 || boundaryS > original.maximumLength || boundaryS > edited.maximumLength) return undefined;
+  const oldSegments = buildSegments(original);
+  const newSegments = buildSegments(edited);
+  const tangentAt = (segments: readonly RestSegment[], s: number): Vec3 => {
+    const segment = segmentAt(segments, s);
+    return segment.kind === 'line' ? segment.tangent : helixTangent(segment, s);
+  };
+  const unit = (value: Vec3): Vec3 | undefined => {
+    const magnitude = length(value);
+    return Number.isFinite(magnitude) && magnitude > epsilon ? scale(value, 1 / magnitude) : undefined;
+  };
+  const oldTangent = unit(tangentAt(oldSegments, boundaryS));
+  const newTangent = unit(tangentAt(newSegments, boundaryS));
+  if (!oldTangent || !newTangent) return undefined;
+  const crossProduct = cross(oldTangent, newTangent);
+  const sine = length(crossProduct);
+  const cosine = Math.max(-1, Math.min(1, dot(oldTangent, newTangent)));
+  if (!Number.isFinite(sine) || !Number.isFinite(cosine)) return undefined;
+  // Even an effectively zero turn must rebuild rolls: a one-ULP change in a
+  // tangent can flip orthogonal() across its world-axis threshold.
+  const axis = sine > 1e-14 ? scale(crossProduct, 1 / sine) : orthogonal(oldTangent);
+  if (![...axis].every(Number.isFinite)) return undefined;
+  const rotate = (value: Vec3): Vec3 => addMany(
+    scale(value, cosine), scale(cross(axis, value), sine), scale(axis, dot(axis, value) * (1 - cosine)),
+  );
+
+  // Build the mapping once: each effective original curl creates one helix,
+  // in material order. Avoid repeated linear searches in long histories.
+  const effective = effectiveCurlIntervals(original);
+  const helices = oldSegments.filter((segment): segment is HelixSegment => segment.kind === 'helix');
+  if (effective.length !== helices.length) return undefined;
+  const originalHelices = new Map(effective.map((entry, index) => [entry.index, helices[index]]));
+  const effectiveEdited = effectiveCurlIntervals(edited);
+  const activeTargets = new Set(effectiveEdited.map((entry) => entry.index));
+  const referencesByTarget = new Map(references.map((reference) => [reference.targetIndex, reference]));
+  if (referencesByTarget.size !== references.length) return undefined;
+  const curls = [...edited.curls];
+  // Reproduce the evaluator's actual incoming tangent in material order.
+  // Using only R*oldTangent to pick the world-axis basis is unsafe at the
+  // orthogonal() 0.9 threshold, where a one-ULP difference switches axes.
+  let actualTangent = effectiveBaseTangent(edited);
+  let transported = 0;
+  for (const entry of effectiveEdited) {
+    const reference = referencesByTarget.get(entry.index);
+    if (!reference) {
+      // No unmapped curl may appear after the changed interval.
+      if (entry.curl.startS >= boundaryS) return undefined;
+      const preceding = makeHelix([0, 0, 0], entry.curl.startS, entry.curl, actualTangent);
+      actualTangent = helixTangent(preceding, entry.curl.endS);
+      continue;
+    }
+    const source = original.curls[reference.sourceIndex];
+    const target = curls[reference.targetIndex];
+    const helix = originalHelices.get(reference.sourceIndex);
+    if (!source || !target || !helix || !activeTargets.has(reference.targetIndex)) return undefined;
+    const sourceTangent = reference.splitFrame?.tangent ?? helix.incomingTangent;
+    const oldRoll = reference.splitFrame?.roll ?? source.frameRoll ?? (source.orientationMode === 'phase-v1' ? source.phase : 0);
+    if (!unit(sourceTangent) || !Number.isFinite(oldRoll)) return undefined;
+    const base = orthogonal(sourceTangent);
+    const oldQ = add(scale(base, Math.cos(oldRoll)), scale(cross(sourceTangent, base), Math.sin(oldRoll)));
+    const rotatedTangent = unit(rotate(sourceTangent));
+    const rotatedQ = unit(rotate(oldQ));
+    if (!rotatedTangent || !rotatedQ || length(subtract(actualTangent, rotatedTangent)) > 1e-8) return undefined;
+    const newBase = orthogonal(actualTangent);
+    const newRoll = Math.atan2(dot(rotatedQ, cross(actualTangent, newBase)), dot(rotatedQ, newBase));
+    if (!Number.isFinite(newRoll)) return undefined;
+    // Keep existing representation if it already yields the transported frame.
+    const currentRoll = target.frameRoll ?? (target.orientationMode === 'phase-v1' ? target.phase : 0);
+    const delta = newRoll - currentRoll;
+    if (!Number.isFinite(currentRoll) || !Number.isFinite(delta)) return undefined;
+    if (Math.abs(Math.sin(delta)) > 1e-12 || Math.cos(delta) < 0) curls[reference.targetIndex] = { ...target, frameRoll: newRoll };
+    const effectiveCurl = { ...entry.curl, frameRoll: curls[reference.targetIndex].frameRoll };
+    const transportedHelix = makeHelix([0, 0, 0], effectiveCurl.startS, effectiveCurl, actualTangent);
+    actualTangent = helixTangent(transportedHelix, effectiveCurl.endS);
+    transported += 1;
+  }
+  if (transported !== references.length) return undefined;
+  return { ...edited, curls };
 }
 
 /** Evaluate an unmodified helix continuation from a previously derived frame. */
