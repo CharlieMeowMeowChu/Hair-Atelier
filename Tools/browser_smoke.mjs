@@ -163,6 +163,38 @@ try {
     select.value = 'auto'; document.querySelector('#close-tools').click();
     return open && selected && !dialog.open;
   })()`);
+  // Browsers may deliver the last motion only on pointerup. Compare canvas
+  // pixels so status text and other transient UI cannot cause false passes.
+  await evaluate(client, "document.querySelector('#overlay').style.visibility='hidden';document.querySelector('#front').click()");
+  await delay(150);
+  const canvasBounds = JSON.parse(await evaluate(client, `JSON.stringify((() => {const r=document.querySelector('#stage canvas').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1};})())`));
+  const canvasImage = async () => (await client.command('Page.captureScreenshot',{format:'png',clip:canvasBounds})).data;
+  const origin = {x:canvasBounds.x+canvasBounds.width/2,y:canvasBounds.y+canvasBounds.height/2};
+  const initialRotation = await canvasImage();
+  await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...origin,button:'left',clickCount:1});
+  await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:origin.x+60,y:origin.y,button:'left',clickCount:1});
+  await delay(150);
+  const releaseOnlyRotation = await canvasImage();
+  if (initialRotation===releaseOnlyRotation) throw new Error('Release-only rotation did not move the head');
+  await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...origin,button:'left',clickCount:1});
+  await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',...origin,button:'left',clickCount:1});
+  await delay(150);
+  if (releaseOnlyRotation!==await canvasImage()) throw new Error('A tap unexpectedly rotated the head');
+  await evaluate(client,"document.querySelector('#front').click()");
+  await delay(150);
+  await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...origin,button:'left',clickCount:1});
+  await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',x:origin.x+30,y:origin.y,button:'left',buttons:1});
+  await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:origin.x+60,y:origin.y,button:'left',clickCount:1});
+  await delay(150);
+  if (releaseOnlyRotation!==await canvasImage()) throw new Error('Final rotation segment was skipped or applied twice');
+  await evaluate(client,"document.querySelector('#front').click()");
+  await delay(150);
+  await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...origin,button:'left',clickCount:1});
+  await evaluate(client,`document.querySelector('#stage canvas').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:1,pointerType:'mouse',clientX:${origin.x+60},clientY:${origin.y}}))`);
+  await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:origin.x+60,y:origin.y,button:'left',clickCount:1});
+  await delay(150);
+  if (initialRotation!==await canvasImage()) throw new Error('Cancelled rotation moved the head');
+  await evaluate(client,"document.querySelector('#overlay').style.visibility=''");
   const beforeRotate = await screenshot(client);
   await client.command('Input.dispatchMouseEvent', { type: 'mousePressed', x: 160, y: 380, button: 'left', clickCount: 1 });
   await client.command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 270, y: 400, button: 'left', buttons: 1 });
