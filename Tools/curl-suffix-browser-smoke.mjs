@@ -106,8 +106,8 @@ try {
     const base=core.createDemoHairState();
     const state={...base,strands:base.strands.map((s,i)=>({...s,root:[[-.24,-.12,0,.18][i],.10,.30],direction:[0,-1,0]}))};
     const ed=new core.HairEditor(state);
-    for (const [startS,endS,direction] of [[.09,.19,-1],[.24,.34,1]])
-      if (!ed.curlRange('C',{startS,endS,direction,radius:.025,pitch:.08,phase:.3}).changed) throw new Error('Cannot prepare curls');
+    for (const [startS,endS,direction,radius,pitch] of [[.09,.19,-1,.025,.08],[.24,.34,1,.015,.06]])
+      if (!ed.curlRange('C',{startS,endS,direction,radius,pitch,phase:.3}).changed) throw new Error('Cannot prepare curls');
     const history=ed.exportHistory();
     return {history,parsed:!!core.parseEditorHistory(JSON.stringify(history)),safe:budget.canRenderHistory(history)};
   })`);
@@ -140,6 +140,25 @@ try {
     if (hit.id==='C' && hit.s>=1.4 && hit.s<=3.8) {point=candidate;break;}
   }
   if (!point) throw new Error('Could not locate original C before existing curls');
+  const readOverlay=()=>evaluate(client,"({s:document.querySelector('#metric-length').textContent, cut:document.querySelector('#metric-cut').textContent, curl:document.querySelector('#metric-curl').textContent})");
+  const straightOverlay=await readOverlay();
+  if (straightOverlay.s!==straightOverlay.cut || straightOverlay.curl!=='—') throw new Error('Straight hit showed incorrect arc or curl: '+JSON.stringify(straightOverlay));
+  const laterCandidates=await evaluate(client, `import('/src/visible-hair.ts').then(module=>{
+    const strand=${JSON.stringify(original)},collider={center:[0,0,0],radii:[.22,.2464,.2024],clearance:.018};
+    const r=document.querySelector('#stage canvas').getBoundingClientRect(),f=r.height/(2*Math.tan(35*Math.PI/360));
+    return module.visibleHairSamples(strand,collider).filter(v=>v.s>=.25&&v.s<=.33).map(v=>({
+      x:r.left+r.width/2+v.point[0]*f/(1.35-v.point[2]),y:r.top+r.height/2-(v.point[1]-.05)*f/(1.35-v.point[2])
+    })).filter(p=>p.x>=r.left+4&&p.x<=r.right-4&&p.y>=r.top+4&&p.y<=r.bottom-4);
+  })`);
+  let laterPoint;
+  for (const candidate of laterCandidates) {
+    await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',...candidate});
+    const hit=await evaluate(client,"({id:document.querySelector('#metric-selected').textContent,s:parseFloat(document.querySelector('#metric-cut').textContent)})");
+    if (hit.id==='C' && hit.s>=25 && hit.s<34) {laterPoint=candidate;break;}
+  }
+  if (!laterPoint) throw new Error('Could not locate second curl segment');
+  const laterOverlay=await readOverlay();
+  if (laterOverlay.s!==laterOverlay.cut || laterOverlay.curl!=='1.5 / 6.0 cm') throw new Error('Second curl showed incorrect arc or curl: '+JSON.stringify(laterOverlay));
   await evaluate(client,"document.querySelector('[data-tool=curl]').click()");
   await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
   // A tap and a sub-threshold release must not create curls.
@@ -155,6 +174,8 @@ try {
   await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x+12,y:point.y,button:'left',clickCount:1});
   await delay(150);
   if (await evaluate(client,getHistory)!==seeded) throw new Error('Cancelled gesture modified hairstyle');
+  const cancelledOverlay=await readOverlay();
+  if (cancelledOverlay.s!=='—' || cancelledOverlay.curl!=='—') throw new Error('Cancelled gesture left a stale picked position: '+JSON.stringify(cancelledOverlay));
   await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
   await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
   // Fast releases may arrive without any intervening pointermove.
