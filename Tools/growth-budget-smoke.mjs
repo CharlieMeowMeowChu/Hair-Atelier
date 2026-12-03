@@ -178,7 +178,37 @@ try {
   await waitUntil(client, `${getHistory}.then(raw => JSON.parse(raw).current.strands[0].length === 0.35)`, 'ordinary growth undo');
   await evaluate(client, "document.querySelector('#redo').click()");
   await waitUntil(client, `${getHistory}.then(raw => Math.abs(JSON.parse(raw).current.strands[0].length-0.4)<1e-9)`, 'ordinary growth redo');
-  console.log('Growth budget smoke passed: complex growth rejected without changing current state or saved undo/redo; reload and ordinary growth verified');
+
+  // A previously parseable history may now exceed the denser curl grid's
+  // budget. Use an isolated browser profile and verify its exact bytes remain
+  // recoverable even after a failed save and a fresh navigation.
+  const denseFixture = await evaluate(client, `Promise.all([import('/src/hair-core.ts'),import('/src/runtime-budget.ts')]).then(([core,budget])=>{
+    const editor=new core.HairEditor(core.createDemoHairState());
+    if(!editor.curlRange('C',{startS:.04,endS:.16,radius:1e-6,pitch:1e-6,phase:0,direction:1}).changed) throw new Error('Dense fixture failed');
+    const history=editor.exportHistory(),raw=JSON.stringify(history);
+    return {raw,parsed:!!core.parseEditorHistory(raw),safe:budget.canRenderHistory(history)};
+  })`);
+  if (!denseFixture.parsed || denseFixture.safe) throw new Error('Dense fixture did not exercise the protected load');
+  await evaluate(client, `new Promise((resolve,reject)=>{
+    const open=indexedDB.open('hair-atelier',1);open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{const db=open.result,tx=db.transaction('editor-history','readwrite');
+      tx.objectStore('editor-history').put(${JSON.stringify(denseFixture.raw)},'current-v4');
+      tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);};
+  })`);
+  await client.command('Page.navigate', {url:appUrl});
+  await waitUntil(client,"!document.querySelector('#save').disabled && !document.querySelector('#storage-warning').hidden && !document.querySelector('#backup-conflict').hidden",'dense history protected');
+  if (!(await evaluate(client,"document.querySelector('#storage-warning').textContent.includes('暫不能安全顯示存檔')"))) throw new Error('Dense history warning is missing');
+  await evaluate(client,"document.querySelector('#save').click()");
+  await waitUntil(client,"document.querySelector('#status').textContent.includes('拒絕')",'dense history save refused');
+  if (await evaluate(client,getHistory)!==denseFixture.raw) throw new Error('Refused save changed dense history');
+  await evaluate(client,"document.querySelector('#backup-conflict').click();document.querySelector('#prepare-conflict-backup').click()");
+  await waitUntil(client,"!document.querySelector('#download-conflict-backup').hidden && document.querySelector('#download-conflict-backup').href.startsWith('blob:')",'dense history backup prepared');
+  const backup = JSON.parse(await evaluate(client,"fetch(document.querySelector('#download-conflict-backup').href).then(response=>response.text())"));
+  if (backup.indexedDb['current-v4']?.kind!=='string' || backup.indexedDb['current-v4'].value!==denseFixture.raw || 'memoryHistory' in backup) throw new Error('Backup did not preserve the exact dense history');
+  await client.command('Page.navigate', {url:appUrl});
+  await waitUntil(client,"!document.querySelector('#save').disabled && !document.querySelector('#storage-warning').hidden",'dense history protected after reload');
+  if (await evaluate(client,getHistory)!==denseFixture.raw) throw new Error('Reload changed dense history');
+  console.log('Growth budget smoke passed: rejected growth preserves undo/redo, normal growth works, over-budget dense history is protected, backed up exactly and retained after reload');
 } finally {
   client?.close();
   await stop(chrome); await stop(vite);

@@ -50,6 +50,7 @@
 | Overlay 命中資料修正 | PASS（桌面 Chromium） | `check:curl-suffix` 實際命中同一髮束的直髮與第二段捲髮：Rest arc `s` 與剪刀預覽相符，直髮不顯示捲曲數值，第二段顯示該段的 radius／pitch；取消操作後清除過期的命中數據。iPhone／iPad Safari 尚未測試。 |
 | 顯示中心線剪後保形抽樣 | PASS（單元測試） | `visible-prefix-sweep.test.ts` 固定種子測試示範 A–D 根部及 80 組不同捲髮參數；比較剪髮前後與增長後，保留區各 101 個對應材料位置的中心線，最大偏差小於 0.5 mm。這不涵蓋全部參數或髮片表面，也不等同 Safari 真機 Gate 2 驗收。 |
 | 緊密捲髮取樣 | PASS（固定案例） | 原 5 mm 網格對半徑及節距均為 5 mm 的無碰撞捲髮，中點相對解析曲線偏差約 0.597 mm；局部加密後桌面 Chromium 測得約 0.038 mm，並通過非格點剪／增長、不同捲度重捲、Undo／Redo 與存讀抽樣。資源估算會預先拒絕超出預算的編輯；舊存檔若超出預算，暫不自動載入及寫入，保留原資料。理論取樣精度不保證頭顱碰撞後的形狀；頭顱變形及 iPhone／iPad Safari 驗收仍未完成。 |
+| 緊密捲髮資源及存檔保護 | PASS（桌面測試，有限制） | 極端合成案例（半徑／節距各 1 μm）原可通過預算，實際單束產生約 196,707 個中心線點、約 118 萬髮片頂點；Linux Node 個別量度進程約 389 MB，並非 iPhone 效能數據。樣板現對使用自適應取樣的整個狀態暫設 10,000 個估算點上限，拒絕超限編輯並保留原始資料；超限舊存檔會暫停自動讀取與寫入。隔離 Chromium 測試驗證原存檔未變、可準備內容一致的備份、重載仍保留；20 束一般操作亦通過。上限並非正式髮型功能規格或真機效能驗收，須日後於裝置量度及改進。 |
 | 最小 Guide ribbon | IMPLEMENTED | 每條 Rest arc sample 生成窄、雙面的 3D ribbon；以平行傳輸近似保持寬度，重複 sample 仍產生有限幾何。ribbon 只屬 render 衍生物，中心線仍是唯一可編輯資料；不是最終髮絲／髮片美術。 |
 | 局部幾何更新 | IMPLEMENTED | renderer 同時保留每條 GuideStrand 的不可見 Line 拾取中心線與可見 ribbon；只替換資料 signature 改變的兩種 geometry，並在 overlay 顯示本次 rebuild 髮束數；移除的髮束會釋放 geometry/material；A–D 保留示範色，新增穩定 ID 會有決定性 fallback 色，支援日後擴至 20 條導引束 |
 | PWA 基礎 | IMPLEMENTED | manifest、內建 SVG app icon／favicon、iOS standalone／status-bar metadata；正式建置為整套 shell 產生內容版本與完整性值，安裝完成後才可離線使用；新版等待舊受控分頁關閉後啟用。開發模式仍使用 runtime cache。未做 Safari 離線或加入主畫面真機驗證。 |
