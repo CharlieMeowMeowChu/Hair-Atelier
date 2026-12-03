@@ -108,6 +108,7 @@ try {
     const ed=new core.HairEditor(state);
     for (const [startS,endS,direction,radius,pitch] of [[.09,.19,-1,.025,.08],[.24,.34,1,.015,.06]])
       if (!ed.curlRange('C',{startS,endS,direction,radius,pitch,phase:.3}).changed) throw new Error('Cannot prepare curls');
+    if (!ed.curlRange('B',{startS:.05,endS:.20,direction:1,radius:.005,pitch:.005,phase:0}).changed) throw new Error('Cannot prepare tight curl');
     const history=ed.exportHistory();
     return {history,parsed:!!core.parseEditorHistory(JSON.stringify(history)),safe:budget.canRenderHistory(history)};
   })`);
@@ -123,6 +124,14 @@ try {
   await waitUntil(client, "document.querySelector('#status')?.textContent.includes('已自動讀取本機儲存與操作歷史') && !document.querySelector('#save').disabled", 'curl history loaded');
   if (await evaluate(client,getHistory) !== seeded) throw new Error('Loading modified seeded history');
   if (!await evaluate(client,"document.querySelector('#render-warning').hidden")) throw new Error('Seeded hairstyle contains hidden hair');
+  const tightError=await evaluate(client, `Promise.all([import('/src/visible-hair.ts'),import('/src/hair-core.ts')]).then(([render,core])=>{
+    const strand=${JSON.stringify(fixture.history.current.strands.find(s=>s.id==='B'))};
+    const samples=render.visibleHairSamples(strand,{center:[0,0,0],radii:[.22,.2464,.2024],clearance:.018});let max=0;
+    for(let i=1;i<samples.length;i++){const a=samples[i-1],b=samples[i];if(a.s<.05-1e-10||b.s>.20+1e-10)continue;
+      const p=core.pointAt(strand,(a.s+b.s)/2);max=Math.max(max,Math.hypot(...p.map((v,k)=>v-(a.point[k]+b.point[k])/2)));}
+    return max;
+  })`);
+  if (!Number.isFinite(tightError)||tightError>.0005) throw new Error('Tight curl display lost shape: '+tightError);
   const original=fixture.history.current.strands.find(s=>s.id==='C');
   const originalOthers=fixture.history.current.strands.filter(s=>s.id!=='C');
   await evaluate(client, "document.querySelector('#front').click();document.querySelector('#curl-span').value='0.05';document.querySelector('[data-tool=cut]').click()");
@@ -233,7 +242,7 @@ try {
   await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x-12,y:point.y,button:'left',clickCount:1});
   await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').curls.length===3)`,'leftward flick saved');
   if (JSON.parse(await evaluate(client,getHistory)).current.strands.find(s=>s.id==='C').curls[0].direction !== -1) throw new Error('Leftward flick created the wrong curl direction');
-  console.log(`Curl suffix Chromium smoke passed: no-move left/right flick, tap, short movement, synthetic cancellation, hidden tail, prefix, other guides, Undo/Redo and reload, matching stage screenshot; max pair error ${(summary.error*1000).toFixed(6)} mm`);
+  console.log(`Curl suffix Chromium smoke passed: no-move left/right flick, tap, short movement, synthetic cancellation, hidden tail, prefix, other guides, Undo/Redo and reload, matching stage screenshot; max pair error ${(summary.error*1000).toFixed(6)} mm; tight-curl midpoint error ${(tightError*1000).toFixed(6)} mm`);
 } finally {
   client?.close(); await stop(chrome); await stop(vite);
   if(profile) await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
