@@ -59,6 +59,31 @@ it('rejects a curl whose accurate sampling exceeds the render work budget', () =
   expect(canRenderHistory(saved)).toBe(false);
 });
 
+it('prevents a single micron-scale curl from allocating a huge ribbon', () => {
+  const editor = new HairEditor(initial);
+  const before = editor.exportHistory();
+  const result = applySafeEdit(editor, (candidate) => candidate.curlRange('C', {
+    startS: 0.04, endS: 0.16, radius: 1e-6, pitch: 1e-6, phase: 0, direction: 1,
+  }), (edit) => edit.changed);
+  expect(result.accepted).toBe(false);
+  expect(editor.exportHistory()).toEqual(before);
+});
+
+it('still accepts twenty normally tight sample guides', () => {
+  const editor = new HairEditor(initial);
+  expect(editor.curlRange('C', { startS: 0.04, endS: 0.16, radius: 0.005, pitch: 0.005, phase: 0, direction: 1 }).changed).toBe(true);
+  const strand = editor.exportState().strands[0];
+  expect(canRenderSnapshot({ ...initial, strands: Array.from({ length: 20 }, (_, i) => ({ ...strand, id: `S${i}` })) })).toBe(true);
+});
+
+it('applies the adaptive budget across the whole hairstyle', () => {
+  const editor = new HairEditor(initial);
+  expect(editor.curlRange('C', { startS: 0.04, endS: 0.16, radius: 0.00004, pitch: 0.00004, phase: 0, direction: 1 }).changed).toBe(true);
+  const strand = editor.exportState().strands[0];
+  expect(canRenderSnapshot(editor.exportState())).toBe(true);
+  expect(canRenderSnapshot({ ...initial, strands: [strand, { ...strand, id: 'D' }] })).toBe(false);
+});
+
 it('keeps tight-curl samples stable when growth goes past a non-grid recorded tip', () => {
   const editor = new HairEditor({ ...initial, strands: [{ ...initial.strands[0], length: 0.503, maximumLength: 0.503 }] });
   expect(editor.curlRange('C', { startS: 0.04, endS: 0.503, radius: 0.005, pitch: 0.005, phase: 0, direction: 1 }).changed).toBe(true);
