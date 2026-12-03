@@ -77,6 +77,22 @@ describe('visible ribbon clipping', () => {
     expect(maxSurfaceDistance(after, before)).toBeLessThanOrEqual(0.0005);
   });
 
+  it('keeps the prefix surface when non-grid re-curling changes the sampling density', () => {
+    for (const [oldRadius, oldPitch, newRadius, newPitch] of [[0.025, 0.08, 0.005, 0.005], [0.005, 0.005, 0.025, 0.08]]) {
+      const editor = new HairEditor(createDemoHairState());
+      expect(editor.curlRange('C', { startS: 0.04, endS: 0.4, radius: oldRadius, pitch: oldPitch, phase: 0.3, direction: 1 }).changed).toBe(true);
+      const strand = () => editor.exportState().strands.find((value) => value.id === 'C')!;
+      const start = 0.1137;
+      const before = buildVisibleRibbon(fullHairSamples(strand(), head), start, 0.006, head);
+      expect(editor.curlRange('C', { startS: start, endS: start + 0.05, radius: newRadius, pitch: newPitch, phase: 0.3, direction: -1 }).changed).toBe(true);
+      const after = buildVisibleRibbon(fullHairSamples(strand(), head), start, 0.006, head);
+      expect(before.indices.length).toBeGreaterThan(0);
+      expect(after.indices.length).toBeGreaterThan(0);
+      expect(maxSurfaceDistance(before, after)).toBeLessThanOrEqual(0.0005);
+      expect(maxSurfaceDistance(after, before)).toBeLessThanOrEqual(0.0005);
+    }
+  });
+
   it('keeps the prefix ribbon collision-safe and within 0.5 mm after a middle re-curl', () => {
     const editor = new HairEditor(createDemoHairState());
     expect(editor.curlRange('C', { startS: 0.04, endS: 0.4, radius: 0.025, pitch: 0.08, phase: 0.3, direction: 1 }).changed).toBe(true);

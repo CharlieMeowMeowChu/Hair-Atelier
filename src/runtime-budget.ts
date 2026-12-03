@@ -1,6 +1,6 @@
 import { sampleStrandWithArcS, type EditorHistory, type HairState } from './hair-core';
 import { restTangentAt } from './arc-length';
-import { fullHairGridSegments } from './visible-hair';
+import { estimatedFullHairSamples, fullHairGridSegments } from './visible-hair';
 
 // Prototype resource guard, not a gameplay hair-length or strand-count rule.
 // The finer grid doubles counted samples. Scale the guard so histories that
@@ -9,13 +9,16 @@ const maximumWorkPerSnapshot = 400_000;
 
 export function canRenderSnapshot(state: HairState): boolean {
   let work = 0;
-  for (const strand of state.strands) {
-    const samples = fullHairGridSegments(strand.maximumLength);
-    work += (samples + 1) * (strand.curls.length + 1);
-    if (!Number.isSafeInteger(work) || work > maximumWorkPerSnapshot) return false;
-    if (strand.curls.some((curl) => !Number.isFinite(Math.PI * 2 * curl.radius) || !Number.isFinite(Math.hypot(Math.PI * 2 * curl.radius, curl.pitch)))) return false;
-  }
   try {
+    for (const strand of state.strands) {
+      // Reject obviously excessive inputs before constructing continuation frames.
+      const baseWork = (fullHairGridSegments(strand.maximumLength) + 1) * (strand.curls.length + 1);
+      if (!Number.isSafeInteger(baseWork) || baseWork > maximumWorkPerSnapshot - work) return false;
+      if (strand.curls.some((curl) => !Number.isFinite(Math.PI * 2 * curl.radius) || !Number.isFinite(Math.hypot(Math.PI * 2 * curl.radius, curl.pitch)))) return false;
+      const samples = estimatedFullHairSamples(strand);
+      work += samples * (strand.curls.length + 1);
+      if (!Number.isSafeInteger(work) || work > maximumWorkPerSnapshot) return false;
+    }
     for (const strand of state.strands) {
       const full = { ...strand, length: strand.maximumLength };
       for (const sample of sampleStrandWithArcS(full, 40)) {

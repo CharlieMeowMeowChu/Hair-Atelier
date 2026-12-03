@@ -2,21 +2,18 @@ import { pointAt, type GuideStrand } from './hair-core';
 import { constrainHairSamples, type EllipsoidCollider, type HairCollisionSample } from './head-collision';
 import { terminalRecordedCurlIndex } from './arc-boundaries';
 import { curlContinuationFrame } from './arc-length';
+import { baseGridStepMeters, estimatedGridPointCount, gridCoordinates } from './curl-sampling-grid';
 
-const sampleStepMeters = 0.005;
-
-/** The guard and renderer must count the same fixed-grid samples. */
+/** The guard and renderer share the same fixed base-grid horizon. */
 export function fullHairGridSegments(maximumLength: number): number {
-  return Math.max(80, Math.floor(maximumLength / sampleStepMeters + 1e-10) + 2);
+  return Math.max(80, Math.floor(maximumLength / baseGridStepMeters + 1e-10) + 2);
 }
 
-/** Build the full material path independent of the visible cut length. */
-export function fullHairSamples(strand: GuideStrand, collider: EllipsoidCollider): HairCollisionSample[] {
+function fullRecordedStrand(strand: GuideStrand): { full: GuideStrand; segments: number } {
   // A fixed material grid keeps previously displayed samples unchanged when
   // the recorded tail is extended. Evaluate two intervals beyond the recorded tip so ribbon direction and width remain stable.
-  const step = sampleStepMeters;
   const segments = fullHairGridSegments(strand.maximumLength);
-  const horizon = segments * step;
+  const horizon = segments * baseGridStepMeters;
   const terminalIndex = terminalRecordedCurlIndex(strand);
   let curls = strand.curls;
   if (terminalIndex !== undefined && terminalIndex === strand.curls.length - 1) {
@@ -25,11 +22,19 @@ export function fullHairSamples(strand: GuideStrand, collider: EllipsoidCollider
     const frame = curlContinuationFrame(strand, strand.maximumLength);
     if (frame) curls = [...strand.curls, { ...strand.curls[terminalIndex], startS: strand.maximumLength, endS: horizon, frameRoll: frame.roll }];
   }
-  const full = { ...strand, curls, length: horizon, maximumLength: horizon };
-  const samples = Array.from({ length: segments + 1 }, (_, index) => {
-    const s = index * step;
-    return { s, point: pointAt(full, s) };
-  });
+  return { full: { ...strand, curls, length: horizon, maximumLength: horizon }, segments };
+}
+
+/** Conservative count of base and local curl samples, before allocation. */
+export function estimatedFullHairSamples(strand: GuideStrand): number {
+  const { full, segments } = fullRecordedStrand(strand);
+  return estimatedGridPointCount(full, segments);
+}
+
+/** Build the full material path independent of the visible cut length. */
+export function fullHairSamples(strand: GuideStrand, collider: EllipsoidCollider): HairCollisionSample[] {
+  const { full, segments } = fullRecordedStrand(strand);
+  const samples = gridCoordinates(full, segments).map((s) => ({ s, point: pointAt(full, s) }));
   return constrainHairSamples(samples, collider);
 }
 
