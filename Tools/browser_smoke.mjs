@@ -511,10 +511,60 @@ try {
   await evaluate(client, "document.querySelector('#save').click()");
   const badRootSaved = await waitStatus('已儲存到本機瀏覽器');
   const retainedBadRoot = await evaluate(client, "import('/src/indexeddb-storage.ts').then(module => module.readEditorHistory()).then(result => result.value)");
+  // A positive-length guide can collapse entirely onto the head after routing.
+  // It must not remain silently invisible and pickable when its ribbon has no surface.
+  const collapsedHistory = structuredClone(badRootHistory);
+  Object.assign(collapsedHistory.current.strands.find((strand) => strand.id === 'C'), { root: [0, 0.2464, 0], direction: [0, -1, 0], length: 0.1, maximumLength: 0.1 });
+  const collapsedSerialized = JSON.stringify(collapsedHistory);
+  await storageWrite(collapsedSerialized, legacySerialized);
+  await evaluate(client, "document.querySelector('#load').click()");
+  const collapsedLoaded = await waitStatus('已讀取本機儲存與操作歷史');
+  const collapsedWarning = await evaluate(client, "!document.querySelector('#render-warning').hidden && document.querySelector('#render-warning').textContent.includes('1 束')");
+  const collapsedProjection = () => evaluate(client, `(() => {
+    const r=document.querySelector('#stage canvas').getBoundingClientRect(), focal=r.height/(2*Math.tan(35*Math.PI/360));
+    return [0.2464,0.248,0.2508352,0.254].map(y=>({x:r.left+r.width/2,y:r.top+r.height/2-(y-.05)*focal/1.35}))
+      .filter(p=>p.x>=r.left+3&&p.x<=r.right-3&&p.y>=r.top+3&&p.y<=r.bottom-3);
+  })()`);
+  await evaluate(client, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const collapsedPoints = await collapsedProjection();
+  let collapsedPickBlocked = collapsedPoints.length > 0;
+  for (const point of collapsedPoints) {
+    await client.command('Input.dispatchMouseEvent', {type:'mouseMoved', ...point});
+    collapsedPickBlocked &&= await evaluate(client, "document.querySelector('#metric-selected').textContent !== 'C'");
+  }
+  await evaluate(client, "document.querySelector('#save').click()");
+  const collapsedSaved = await waitStatus('已儲存到本機瀏覽器');
+  const retainedCollapsed = await evaluate(client, "import('/src/indexeddb-storage.ts').then(module => module.readEditorHistory()).then(result => result.value)");
+  const zeroLengthHistory = structuredClone(collapsedHistory);
+  zeroLengthHistory.current.strands.find((strand) => strand.id === 'C').length = 0;
+  await storageWrite(JSON.stringify(zeroLengthHistory), legacySerialized);
+  await evaluate(client, "document.querySelector('#status').textContent='';document.querySelector('#load').click()");
+  const zeroLengthLoaded = await waitStatus('已讀取本機儲存與操作歷史');
+  const zeroLengthNoWarning = await evaluate(client, "document.querySelector('#render-warning').hidden");
+  const upperControl = structuredClone(collapsedHistory);
+  // Put the control in front of the head, projecting onto the same pixels as
+  // the collapsed guide so scalp occlusion cannot invalidate the control.
+  const projectedControlY = 0.05 + (0.2508352 - 0.05) * (1.35 - 0.25) / 1.35;
+  Object.assign(upperControl.current.strands.find((strand) => strand.id === 'C'), { root: [0, projectedControlY, 0.25], direction: [0, 1, 0] });
+  await storageWrite(JSON.stringify(upperControl), legacySerialized);
+  await evaluate(client, "document.querySelector('#status').textContent='';document.querySelector('#load').click()");
+  const upperControlLoaded = await waitStatus('已讀取本機儲存與操作歷史');
+  // Showing and clearing the warning changes the stage size. Wait for the
+  // resize observer and re-project before testing the visible control.
+  await evaluate(client, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const upperControlPoints = await collapsedProjection();
+  let upperControlPicked = false;
+  const upperControlHits = [];
+  for (const point of upperControlPoints) {
+    await client.command('Input.dispatchMouseEvent', {type:'mouseMoved', ...point});
+    const hit = await evaluate(client, "document.querySelector('#metric-selected').textContent");
+    upperControlHits.push(hit);
+    upperControlPicked ||= hit === 'C';
+  }
   const validRootControl = structuredClone(badRootHistory);
   Object.assign(validRootControl.current.strands.find((strand) => strand.id === 'C'), { root: [0, -0.25, 0], length: 0.15, maximumLength: 0.2 });
   await storageWrite(JSON.stringify(validRootControl), legacySerialized);
-  await evaluate(client, "document.querySelector('#load').click()");
+  await evaluate(client, "document.querySelector('#status').textContent='';document.querySelector('#load').click()");
   const controlLoaded = await waitStatus('已讀取本機儲存與操作歷史');
   let validPickObserved = false;
   for (const point of hiddenCandidates) {
@@ -522,12 +572,18 @@ try {
     validPickObserved ||= await evaluate(client, "document.querySelector('#metric-selected').textContent === 'C'");
   }
   await storageWrite(indexedHistory, legacySerialized);
-  await evaluate(client, "document.querySelector('#load').click()");
+  await evaluate(client, "document.querySelector('#status').textContent='';document.querySelector('#load').click()");
   const normalLoaded = await waitStatus('已讀取本機儲存與操作歷史');
   const warningCleared = await evaluate(client, "!!document.querySelector('#render-warning') && document.querySelector('#render-warning').hidden");
   const restoredHistory = await evaluate(client, "import('/src/indexeddb-storage.ts').then(module => module.readEditorHistory()).then(result => result.value)");
+  parsed.collisionFailureChecks = { badRootLoaded, warningShown, otherControlsWork, hiddenPickBlocked, badRootSaved,
+    retainedBadRoot: retainedBadRoot === badRootSerialized, collapsedLoaded, collapsedWarning, collapsedPickBlocked, collapsedSaved,
+    retainedCollapsed: retainedCollapsed === collapsedSerialized, zeroLengthLoaded, zeroLengthNoWarning, upperControlLoaded,
+    upperControlPicked, upperControlHits, collapsedPointCount: collapsedPoints.length, controlLoaded, validPickObserved, normalLoaded, warningCleared,
+    restoredHistory: restoredHistory === indexedHistory };
   parsed.collisionFailureGuardValid = !!(badRootLoaded && warningShown && otherControlsWork && hiddenPickBlocked && badRootSaved
-    && retainedBadRoot === badRootSerialized && controlLoaded && validPickObserved && normalLoaded && warningCleared && restoredHistory === indexedHistory);
+    && retainedBadRoot === badRootSerialized && collapsedLoaded && collapsedWarning && collapsedPickBlocked && collapsedSaved && retainedCollapsed === collapsedSerialized
+    && zeroLengthLoaded && zeroLengthNoWarning && upperControlLoaded && upperControlPicked && controlLoaded && validPickObserved && normalLoaded && warningCleared && restoredHistory === indexedHistory);
   await client.command('Emulation.clearDeviceMetricsOverride');
   const v3History = JSON.parse(indexedHistory);
   v3History.version = 3;

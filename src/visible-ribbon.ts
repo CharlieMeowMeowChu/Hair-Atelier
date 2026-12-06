@@ -26,5 +26,25 @@ export function buildVisibleRibbon(samples: readonly HairCollisionSample[], leng
     for (const item of polygon) positions.push(...item.p);
     for (let j = 1; j + 1 < polygon.length; j += 1) indices.push(start, start + j, start + j + 1);
   }
-  return { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+  const vertices = new Float32Array(positions);
+  let kept = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+    const abX = vertices[b] - vertices[a], abY = vertices[b + 1] - vertices[a + 1], abZ = vertices[b + 2] - vertices[a + 2];
+    const acX = vertices[c] - vertices[a], acY = vertices[c + 1] - vertices[a + 1], acZ = vertices[c + 2] - vertices[a + 2];
+    const x = abY * acZ - abZ * acY, y = abZ * acX - abX * acZ, z = abX * acY - abY * acX;
+    const areaSquared = x * x + y * y + z * z;
+    // Check the actual Float32 positions sent to WebGL: a narrow root or
+    // clipped boundary can collapse during conversion even if doubles differ.
+    // Zero-area triangles contribute no surface and cause NaN in geometric
+    // queries; remove only those triangles, without moving any vertices.
+    if (!Number.isFinite(areaSquared)) throw new Error('Non-finite ribbon triangle');
+    if (areaSquared > 0) {
+      indices[kept++] = indices[i];
+      indices[kept++] = indices[i + 1];
+      indices[kept++] = indices[i + 2];
+    }
+  }
+  indices.length = kept;
+  return { positions: vertices, indices: new Uint32Array(indices) };
 }

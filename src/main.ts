@@ -371,6 +371,9 @@ function startApp(): void {
 
   function createRibbonGeometry(fullSamples: ReturnType<typeof fullHairSamples>, length: number): BufferGeometry {
     const data = buildVisibleRibbon(fullSamples, length, guideRibbonWidthMeters, headCollider);
+    // An empty guide of zero length is valid; a positive-length strand with
+    // no drawable surface must use the existing warning and picking guard.
+    if (length > 0 && data.indices.length === 0) throw new Error('No drawable hair surface');
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(data.positions, 3));
     geometry.setIndex(new BufferAttribute(data.indices, 1));

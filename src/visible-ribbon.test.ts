@@ -23,6 +23,23 @@ function maxSurfaceDistance(source: RibbonGeometryData, target: RibbonGeometryDa
   return max;
 }
 describe('visible ribbon clipping', () => {
+  it('omits collapsed triangles when a guide root lies exactly on the head surface', () => {
+    const state = createDemoHairState();
+    for (const strand of state.strands) {
+      const radialDistance = Math.hypot(...strand.root.map((value, axis) => value / head.radii[axis]));
+      const root = strand.root.map((value) => value / radialDistance) as [number, number, number];
+      const surfaceStrand = { ...strand, root };
+      const samples = fullHairSamples(surfaceStrand, head);
+      expect(samples[0].point).toEqual(root);
+      const surface = triangles(buildVisibleRibbon(samples, strand.length, 0.006, head));
+      expect(surface.length).toBeGreaterThan(0);
+      for (const triangle of surface) {
+        expect(triangle.getArea()).toBeGreaterThan(0);
+        const nearest = triangle.closestPointToPoint(new Vector3(), new Vector3());
+        expect([nearest.x, nearest.y, nearest.z].every(Number.isFinite)).toBe(true);
+      }
+    }
+  });
   it('preserves the prior surface and clips correctly across a shared narrowed seam', () => {
     const collider = { center: [0, 0, 0] as const, radii: [1, 1, 1] as const, clearance: 0.018 };
     const polar = (r: number, theta: number): [number, number, number] => [r * Math.cos(theta), r * Math.sin(theta), 0];
