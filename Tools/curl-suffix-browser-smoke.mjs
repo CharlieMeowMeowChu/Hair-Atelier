@@ -92,8 +92,13 @@ try {
     `--user-data-dir=${profile}`, '--use-angle=swiftshader', '--enable-webgl',
     '--window-size=430,932', `--remote-debugging-port=${debugPort}`, 'about:blank',
   ], { stdio: 'ignore', detached: true });
-  const targets = await (await waitFor(`${debugUrl}/json/list`)).json();
-  const target = targets.find((candidate) => candidate.type === 'page');
+  let target;
+  const targetDeadline = Date.now() + 15_000;
+  while (!target && Date.now() < targetDeadline) {
+    const targets = await (await waitFor(`${debugUrl}/json/list`)).json();
+    target = targets.find((candidate) => candidate.type === 'page' && candidate.webSocketDebuggerUrl);
+    if (!target) await delay(100);
+  }
   if (!target?.webSocketDebuggerUrl) throw new Error('Chromium did not expose a page target');
   client = new DevToolsClient(target.webSocketDebuggerUrl);
   await client.connect();
@@ -104,7 +109,11 @@ try {
   await waitUntil(client, "!!document.querySelector('#stage canvas') && !document.querySelector('#save').disabled", 'normal startup');
   const fixture = await evaluate(client, `Promise.all([import('/src/hair-core.ts'),import('/src/runtime-budget.ts')]).then(([core,budget])=>{
     const base=core.createDemoHairState();
-    const state={...base,strands:base.strands.map((s,i)=>({...s,root:[[-.24,-.12,0,.18][i],.10,.30],direction:[0,-1,0]}))};
+    const headRadii=[.22,.2464,.2024],source=base.strands[0];
+    const distance=Math.hypot(...source.root.map((v,i)=>v/headRadii[i]));
+    const scalpRoot=source.root.map(v=>v/distance);
+    const state={...base,strands:[...base.strands.map((s,i)=>({...s,root:[[-.24,-.12,0,.18][i],.10,.30],direction:[0,-1,0]})),
+      {...source,id:'E',root:scalpRoot}]};
     const ed=new core.HairEditor(state);
     for (const [startS,endS,direction,radius,pitch] of [[.09,.19,-1,.025,.08],[.24,.34,1,.015,.06]])
       if (!ed.curlRange('C',{startS,endS,direction,radius,pitch,phase:.3}).changed) throw new Error('Cannot prepare curls');
@@ -124,6 +133,14 @@ try {
   await waitUntil(client, "document.querySelector('#status')?.textContent.includes('已自動讀取本機儲存與操作歷史') && !document.querySelector('#save').disabled", 'curl history loaded');
   if (await evaluate(client,getHistory) !== seeded) throw new Error('Loading modified seeded history');
   if (!await evaluate(client,"document.querySelector('#render-warning').hidden")) throw new Error('Seeded hairstyle contains hidden hair');
+  const scalpGap=await evaluate(client, `Promise.all([import('/src/visible-hair.ts'),import('/src/visible-ribbon.ts')]).then(([hair,ribbon])=>{
+    const strand=${JSON.stringify(fixture.history.current.strands.find(s=>s.id==='E'))};
+    const collider={center:[0,0,0],radii:[.22,.2464,.2024],clearance:.018};
+    const mesh=ribbon.buildVisibleRibbon(hair.fullHairSamples(strand,collider),.02,.006,collider);let gap=Infinity;
+    for(const i of mesh.indices)gap=Math.min(gap,Math.hypot(...strand.root.map((v,k)=>v-mesh.positions[i*3+k])));
+    return gap;
+  })`);
+  if (!Number.isFinite(scalpGap)||scalpGap>0.000001) throw new Error('Scalp root did not attach to the visible ribbon: '+scalpGap);
   const tightError=await evaluate(client, `Promise.all([import('/src/visible-hair.ts'),import('/src/hair-core.ts')]).then(([render,core])=>{
     const strand=${JSON.stringify(fixture.history.current.strands.find(s=>s.id==='B'))};
     const samples=render.visibleHairSamples(strand,{center:[0,0,0],radii:[.22,.2464,.2024],clearance:.018});let max=0;
@@ -242,7 +259,7 @@ try {
   await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x-12,y:point.y,button:'left',clickCount:1});
   await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').curls.length===3)`,'leftward flick saved');
   if (JSON.parse(await evaluate(client,getHistory)).current.strands.find(s=>s.id==='C').curls[0].direction !== -1) throw new Error('Leftward flick created the wrong curl direction');
-  console.log(`Curl suffix Chromium smoke passed: no-move left/right flick, tap, short movement, synthetic cancellation, hidden tail, prefix, other guides, Undo/Redo and reload, matching stage screenshot; max pair error ${(summary.error*1000).toFixed(6)} mm; tight-curl midpoint error ${(tightError*1000).toFixed(6)} mm`);
+  console.log(`Curl suffix Chromium smoke passed: no-move left/right flick, tap, short movement, synthetic cancellation, hidden tail, prefix, other guides, Undo/Redo and reload, matching stage screenshot; max pair error ${(summary.error*1000).toFixed(6)} mm; tight-curl midpoint error ${(tightError*1000).toFixed(6)} mm; scalp ribbon gap ${(scalpGap*1000).toFixed(6)} mm`);
 } finally {
   client?.close(); await stop(chrome); await stop(vite);
   if(profile) await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});

@@ -1,5 +1,5 @@
-import { pointAt, type GuideStrand } from './hair-core';
-import { constrainHairSamples, type EllipsoidCollider, type HairCollisionSample } from './head-collision';
+import { pointAt, type GuideStrand, type Vec3 } from './hair-core';
+import { constrainHairSamples, scalpClearanceTaperMeters, type EllipsoidCollider, type HairCollisionSample } from './head-collision';
 import { terminalRecordedCurlIndex } from './arc-boundaries';
 import { curlContinuationFrame } from './arc-length';
 import { baseGridStepMeters, estimatedGridPointCount, gridCoordinates } from './curl-sampling-grid';
@@ -55,4 +55,19 @@ export function visibleHairSamples(strand: GuideStrand, collider: EllipsoidColli
     break;
   }
   return visible;
+}
+
+/** A root attachment alone must not make a completely collapsed tail pickable. */
+export function visibleTailIsCollapsed(samples: readonly HairCollisionSample[], length: number): boolean {
+  const rootRegion = scalpClearanceTaperMeters;
+  // A sub-resolution tail is not evidence that an otherwise visible short
+  // strand has collapsed; its available displacement is itself tiny.
+  if (length <= rootRegion + 1e-8) return false;
+  let anchor: Vec3 | undefined;
+  for (const sample of samples) {
+    if (sample.s < rootRegion - 1e-10) continue;
+    if (!anchor) { anchor = sample.point; continue; }
+    if (Math.hypot(sample.point[0] - anchor[0], sample.point[1] - anchor[1], sample.point[2] - anchor[2]) > 1e-8) return false;
+  }
+  return Boolean(anchor);
 }

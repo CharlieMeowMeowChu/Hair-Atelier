@@ -10,7 +10,7 @@ import { hasExceededDragThreshold } from './input-gesture';
 import { projectPointToArcSegment } from './line-arc';
 import { RecentMeasurements } from './performance-metrics';
 import { buildVisibleRibbon } from './visible-ribbon';
-import { fullHairSamples, visibleHairSamples } from './visible-hair';
+import { fullHairSamples, visibleHairSamples, visibleTailIsCollapsed } from './visible-hair';
 import {
   legacyLocalStorageKeys, legacySnapshotMatches, makeLegacyGuard, readEditorHistory, snapshotLegacyLocalStorage,
   StorageConflictError, writeEditorHistory, type LegacyLocalGuard, type StorageToken,
@@ -420,6 +420,7 @@ function startApp(): void {
       try {
         const fullSamples = fullHairSamples(strand, headCollider);
         const renderedSamples = visibleHairSamples(strand, headCollider, fullSamples);
+        if (visibleTailIsCollapsed(renderedSamples, strand.length)) throw new Error('Hair tail collapsed at the scalp');
         const renderedPoints = renderedSamples.map((sample) => sample.point);
         sampleS = renderedSamples.map((sample) => sample.s);
         ribbonGeometry = createRibbonGeometry(fullSamples, strand.length);

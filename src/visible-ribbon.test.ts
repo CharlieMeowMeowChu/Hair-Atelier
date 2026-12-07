@@ -23,6 +23,172 @@ function maxSurfaceDistance(source: RibbonGeometryData, target: RibbonGeometryDa
   return max;
 }
 describe('visible ribbon clipping', () => {
+  it('connects scalp-surface roots to a nondegenerate ribbon without entering the head', () => {
+    for (const source of createDemoHairState().strands) {
+      const normalized = Math.hypot(...source.root.map((value, axis) => value / head.radii[axis]));
+      for (const radialScale of [1, 1 + 1e-7]) {
+        const root = source.root.map((value) => value / normalized * radialScale) as [number, number, number];
+        const strand = { ...source, root };
+        const samples = fullHairSamples(strand, head);
+        const geometry = buildVisibleRibbon(samples, 0.02, 0.006, head);
+        const surface = triangles(geometry);
+        expect(surface.length).toBeGreaterThan(0);
+        const target = new Vector3(...root);
+        const nearest = new Vector3();
+        expect(Math.min(...surface.map((triangle) => triangle.closestPointToPoint(target, nearest).distanceTo(target)))).toBeLessThan(0.000001);
+        for (const triangle of surface) {
+          const scaled = new Triangle(...([triangle.a, triangle.b, triangle.c].map((point) => new Vector3(
+            point.x / head.radii[0], point.y / head.radii[1], point.z / head.radii[2],
+          )) as [Vector3, Vector3, Vector3]));
+          const distance = scaled.closestPointToPoint(new Vector3(), new Vector3()).length();
+          expect(Number.isFinite(distance) && distance >= 1 - 1e-6).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('preserves the scalp-root prefix when curling begins inside either of the first two grid cells', () => {
+    for (const source of createDemoHairState().strands) {
+      const normalized = Math.hypot(...source.root.map((value, axis) => value / head.radii[axis]));
+      const root = source.root.map((value) => value / normalized) as [number, number, number];
+      for (const [start, radius, pitch] of [
+        [0.0023, 0.025, 0.08], [0.0067, 0.025, 0.08], [0.0103, 0.025, 0.08],
+        [0.0023, 0.005, 0.005], [0.0067, 0.005, 0.005], [0.0103, 0.005, 0.005],
+      ]) {
+        for (const direction of [-1, 1] as const) {
+          const state = { ...createDemoHairState(), strands: [{ ...source, root }] };
+          const editor = new HairEditor(state);
+          const strand = () => editor.exportState().strands[0];
+          const before = buildVisibleRibbon(fullHairSamples(strand(), head), start, 0.006, head);
+          expect(editor.curlRange(source.id, { startS: start, endS: start + 0.05, radius, pitch, phase: 0.3, direction }).changed).toBe(true);
+          const after = buildVisibleRibbon(fullHairSamples(strand(), head), start, 0.006, head);
+          expect(before.indices.length).toBeGreaterThan(0);
+          expect(after.indices.length).toBeGreaterThan(0);
+          expect(maxSurfaceDistance(before, after), `${source.id} ${start} ${radius} ${direction} before`).toBeLessThanOrEqual(0.0005);
+          expect(maxSurfaceDistance(after, before), `${source.id} ${start} ${radius} ${direction} after`).toBeLessThanOrEqual(0.0005);
+        }
+      }
+    }
+  });
+
+  it('keeps the root surface stable when a root moves by a tiny amount', () => {
+    const source = createDemoHairState().strands[0];
+    const normalized = Math.hypot(...source.root.map((value, axis) => value / head.radii[axis]));
+    const render = (scale: number) => {
+      const root = source.root.map((value) => value / normalized * scale) as [number, number, number];
+      const strand = { ...source, root };
+      return buildVisibleRibbon(fullHairSamples(strand, head), 0.02, 0.006, head);
+    };
+    const a = render(1 + 0.999e-6), b = render(1 + 1.001e-6);
+    expect(maxSurfaceDistance(a, b)).toBeLessThanOrEqual(0.0005);
+    expect(maxSurfaceDistance(b, a)).toBeLessThanOrEqual(0.0005);
+  });
+
+  it('does not make the root fan pop in when the first segment moves slightly', () => {
+    const collider = { center: [0, 0, 0] as const, radii: [1, 1, 1] as const, clearance: 0.018 };
+    let low = 0, high = 0.003;
+    for (let i = 0; i < 50; i += 1) {
+      const value = (low + high) / 2;
+      if (value > 0.0015 * 0.005 / Math.hypot(value, 0.005) + 1e-7) high = value;
+      else low = value;
+    }
+    const render = (offset: number) => buildVisibleRibbon([
+      { s: 0, point: [1, 0, 0] },
+      { s: 0.005, point: [1 + offset, 0, 0.005] },
+      { s: 0.01, point: [1.02, 0, 0.01] },
+    ], 0.005, 0.006, collider);
+    const a = render(low - 1e-9), b = render(high + 1e-9);
+    expect(a.indices.length).toBeGreaterThan(0);
+    expect(b.indices.length).toBeGreaterThan(0);
+    expect(maxSurfaceDistance(a, b)).toBeLessThanOrEqual(0.0005);
+    expect(maxSurfaceDistance(b, a)).toBeLessThanOrEqual(0.0005);
+  });
+
+  it('does not make a tangent-aligned root fan pop in at a tiny clearance change', () => {
+    const collider = { center: [0, 0, 0] as const, radii: [1, 1, 1] as const, clearance: 0.018 };
+    const render = (offset: number) => buildVisibleRibbon([
+      { s: 0, point: [1, 0, 0] },
+      { s: 0.005, point: [1 + offset, 0.005, 0] },
+      { s: 0.01, point: [1.02, 0.01, 0] },
+    ], 0.005, 0.006, collider);
+    const a = render(1e-7 - 1e-10), b = render(1e-7 + 1e-10);
+    expect(a.indices.length).toBeGreaterThan(0);
+    expect(b.indices.length).toBeGreaterThan(0);
+    expect(maxSurfaceDistance(a, b)).toBeLessThanOrEqual(0.0005);
+    expect(maxSurfaceDistance(b, a)).toBeLessThanOrEqual(0.0005);
+  });
+
+  it('narrows a root fan when its full cross-section could enter the head', () => {
+    const collider = { center: [0, 0, 0] as const, radii: [1, 1, 1] as const, clearance: 0.018 };
+    const samples = [
+      { s: 0, point: [1, 0, 0] as const },
+      { s: 0.01, point: [1.0001, 0, 0.01] as const },
+      { s: 0.02, point: [1.0004, 0, 0.02] as const },
+    ];
+    const surface = triangles(buildVisibleRibbon(samples, 0.02, 0.006, collider));
+    expect(surface.length).toBeGreaterThan(0);
+    for (const triangle of surface) {
+      expect(triangle.closestPointToPoint(new Vector3(), new Vector3()).length()).toBeGreaterThanOrEqual(1 - 1e-6);
+    }
+    const full = buildRibbonGeometryData(samples.map(({ point }) => point), 0.006, collider, samples.map(({ s }) => s));
+    const left = new Vector3().fromArray(full.positions, 6), right = new Vector3().fromArray(full.positions, 9);
+    expect(left.distanceTo(right) / 2).toBeLessThan(0.0002);
+    const root = new Vector3(1, 0, 0), nearest = new Vector3();
+    expect(Math.min(...surface.map((triangle) => triangle.closestPointToPoint(root, nearest).distanceTo(root)))).toBeLessThan(0.000001);
+  });
+
+  it('keeps the root fan surface when the next segment needs a narrower seam', () => {
+    const collider = { center: [0, 0, 0] as const, radii: [1, 1, 1] as const, clearance: 0.018 };
+    const root = { s: 0, point: [1, 0, 0] as const };
+    const next = { s: 0.01, point: [1.02, 0, 0.01] as const };
+    const wide = [root, next, { s: 0.02, point: [1.03, 0.01, 0.02] as const }];
+    const narrow = [root, next, { s: 0.02, point: [1.000001, 0, 0.02] as const }];
+    const full = buildRibbonGeometryData(narrow.map(({ point }) => point), 0.006, collider, narrow.map(({ s }) => s));
+    expect(full.sampleIndices).toBeDefined();
+    const before = buildVisibleRibbon(wide, 0.01, 0.006, collider);
+    const after = buildVisibleRibbon(narrow, 0.01, 0.006, collider);
+    expect(before.indices.length).toBeGreaterThan(0);
+    expect(after.indices.length).toBeGreaterThan(0);
+    expect(maxSurfaceDistance(before, after)).toBeLessThan(0.0000002);
+    expect(maxSurfaceDistance(after, before)).toBeLessThan(0.0000002);
+    for (const triangle of triangles(after)) {
+      expect(triangle.closestPointToPoint(new Vector3(), new Vector3()).length()).toBeGreaterThanOrEqual(1 - 1e-6);
+    }
+  });
+
+  it('keeps varied scalp-root curls outside the head and preserves the clipped surface', () => {
+    for (const source of createDemoHairState().strands) {
+      const distance = Math.hypot(...source.root.map((value, axis) => value / head.radii[axis]));
+      const root = source.root.map((value) => value / distance) as [number, number, number];
+      for (const start of [0.0023, 0.0067, 0.04, 0.12, 0.2]) {
+        for (const [radius, pitch] of [[0.025, 0.08], [0.005, 0.005]]) {
+          for (const direction of [-1, 1] as const) {
+            const editor = new HairEditor({ ...createDemoHairState(), strands: [{ ...source, root }] });
+            expect(editor.curlRange(source.id, { startS: start, endS: start + 0.05, radius, pitch, phase: 0.3, direction }).changed).toBe(true);
+            const strand = () => editor.exportState().strands[0];
+            const full = () => fullHairSamples(strand(), head);
+            const originalRoot = strand().root;
+            const cut = 0.12373;
+            const before = buildVisibleRibbon(full(), cut, 0.006, head);
+            const complete = triangles(buildVisibleRibbon(full(), strand().length, 0.006, head));
+            expect(complete.length).toBeGreaterThan(0);
+            for (const triangle of complete) {
+              const scaled = new Triangle(...([triangle.a, triangle.b, triangle.c].map((point) => new Vector3(
+                point.x / head.radii[0], point.y / head.radii[1], point.z / head.radii[2],
+              )) as [Vector3, Vector3, Vector3]));
+              const norm = scaled.closestPointToPoint(new Vector3(), new Vector3()).length();
+              expect(Number.isFinite(norm) && norm >= 1 - 1e-6).toBe(true);
+            }
+            expect(editor.cutAt(source.id, cut).changed).toBe(true);
+            expect(buildVisibleRibbon(full(), cut, 0.006, head)).toEqual(before);
+            expect(editor.growBy(source.id, 0.05).changed).toBe(true);
+            expect(buildVisibleRibbon(full(), cut, 0.006, head)).toEqual(before);
+            expect(strand().root).toEqual(originalRoot);
+          }
+        }
+      }
+    }
+  });
   it('omits collapsed triangles when a guide root lies exactly on the head surface', () => {
     const state = createDemoHairState();
     for (const strand of state.strands) {

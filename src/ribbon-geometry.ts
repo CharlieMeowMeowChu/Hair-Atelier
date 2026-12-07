@@ -67,15 +67,23 @@ function transportSide(previousSide: Vec3, tangent: Vec3): Vec3 {
  * Derives a narrow, camera-independent ribbon from sampled guide points.
  * The ribbon is render-only; the GuideStrand centreline stays authoritative.
  */
-export function buildRibbonGeometryData(points: readonly Vec3[], widthMeters: number, collider?: EllipsoidCollider): RibbonGeometryData {
+export function buildRibbonGeometryData(points: readonly Vec3[], widthMeters: number, collider?: EllipsoidCollider, sampleS?: readonly number[]): RibbonGeometryData {
   if (points.length < 2 || !Number.isFinite(widthMeters) || widthMeters <= 0) {
     return { positions: new Float32Array(), indices: new Uint32Array() };
   }
   const halfWidth = widthMeters / 2;
+  const sides: Vec3[] = [];
+  let side = fallbackSide(tangentAt(points, 0));
+  for (let index = 0; index < points.length; index += 1) {
+    if (index > 0) side = transportSide(side, tangentAt(points, index));
+    sides.push(side);
+  }
   // For any point on a centreline segment, minRadius * (normalised
   // distance - 1) is a conservative lower bound on distance to the head.
   // Limiting both endpoint offsets to that bound protects the whole triangle.
   const segmentWidths = Array.from({ length: points.length - 1 }, () => halfWidth);
+  let taperedRoot = false;
+  let taperedRootWidth = 0;
   if (collider) {
     const normalized = (p: Vec3): Vec3 => [
       (p[0] - collider.center[0]) / collider.radii[0],
@@ -91,17 +99,46 @@ export function buildRibbonGeometryData(points: readonly Vec3[], widthMeters: nu
       const safe = Math.max(0, Math.min(...collider.radii) * (distance - 1) - 0.000001);
       segmentWidths[i] = Math.min(halfWidth, safe);
     }
+    const root = points[0];
+    const distance = Math.hypot(...normalized(root));
+    const validS = sampleS && sampleS.length === points.length && sampleS.every((s, index) =>
+      Number.isFinite(s) && (index === 0 || s > sampleS[index - 1]));
+    if (validS && distance >= 1 - 1e-8) {
+      const normal = normalize([
+        (root[0] - collider.center[0]) / (collider.radii[0] ** 2),
+        (root[1] - collider.center[1]) / (collider.radii[1] ** 2),
+        (root[2] - collider.center[2]) / (collider.radii[2] ** 2),
+      ], [0, 1, 0]);
+      const surfaceRoot = add(collider.center, scale(subtract(root, collider.center), 1 / distance));
+      const rootWidth = Math.min(halfWidth, Math.max(0, Math.min(...collider.radii) * (distance - 1) - 0.000001));
+      // Use the same material-coordinate taper even when a later edit adds
+      // samples. Only widen a segment when every candidate vertex lies beyond
+      // the scalp's supporting plane; convexity then protects the triangle.
+      const rootS = sampleS[0], taperLength = 0.01;
+      const safeTaperWidth = (index: number): number | undefined => {
+        const desired = rootWidth + (halfWidth - rootWidth) * Math.min(1, Math.max(0, (sampleS[index] - rootS) / taperLength));
+        const outward = dot(normal, subtract(points[index], surfaceRoot));
+        const inwardComponent = Math.abs(dot(normal, sides[index]));
+        if (index === 0) return outward - desired * inwardComponent >= -1e-8 ? desired : undefined;
+        if (outward < 0) return undefined;
+        // Shrink continuously as the safe plane approaches the centreline,
+        // instead of switching the whole fan on/off at a numeric threshold.
+        const safe = inwardComponent > 0 ? (outward * (1 - 1e-6)) / inwardComponent : halfWidth;
+        return Math.min(desired, safe);
+      };
+      for (let index = 0; rootWidth < halfWidth && index < points.length - 1 && sampleS[index] < rootS + taperLength; index += 1) {
+        const startWidth = safeTaperWidth(index), endWidth = safeTaperWidth(index + 1);
+        if (startWidth === undefined || endWidth === undefined) break;
+        segmentWidths[index] = endWidth;
+        if (index === 0) { taperedRoot = true; taperedRootWidth = rootWidth; }
+      }
+    }
   }
   const positions: number[] = [];
-  const sides: Vec3[] = [];
-  let side = fallbackSide(tangentAt(points, 0));
   for (let index = 0; index < points.length; index += 1) {
-    const tangent = tangentAt(points, index);
-    if (index > 0) side = transportSide(side, tangent);
-    sides.push(side);
-    const width = segmentWidths[Math.max(0, index - 1)];
-    const left = add(points[index], scale(side, width));
-    const right = subtract(points[index], scale(side, width));
+    const width = taperedRoot && index === 0 ? taperedRootWidth : segmentWidths[Math.max(0, index - 1)];
+    const left = add(points[index], scale(sides[index], width));
+    const right = subtract(points[index], scale(sides[index], width));
     positions.push(...left, ...right);
   }
   const sampleIndices = Array.from({ length: points.length * 2 }, (_, index) => Math.floor(index / 2));
