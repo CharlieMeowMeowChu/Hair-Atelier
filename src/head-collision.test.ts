@@ -33,6 +33,44 @@ it('keeps a real editor curl out of the displayed head without changing its hair
 });
 
 describe('segment routing', () => {
+  it('fades clearance from a fixed scalp root while keeping every segment outside the head', async () => {
+    const { constrainHairSamples } = await import('./head-collision');
+    const root: [number, number, number] = [0, head.radii[1], 0];
+    const output = constrainHairSamples([
+      { s: 0, point: root },
+      { s: 0.001, point: [0, root[1] - 0.001, 0] },
+      { s: 0.005, point: [0, root[1] - 0.005, 0] },
+    ], head);
+    expect(output[0].point).toEqual(root);
+    const first = output.find((sample) => sample.s === 0.001)!;
+    const last = output.find((sample) => sample.s === 0.005)!;
+    expect(first.point[1] / head.radii[1]).toBeCloseTo(1 + head.clearance * 0.2, 10);
+    expect(last.point[1] / head.radii[1]).toBeCloseTo(1 + head.clearance, 10);
+    for (let i = 1; i < output.length; i += 1) {
+      const a = output[i - 1].point, b = output[i].point;
+      const p = a.map((value, axis) => (value - head.center[axis]) / head.radii[axis]);
+      const d = b.map((value, axis) => (value - a[axis]) / head.radii[axis]);
+      const denominator = d.reduce((sum, value) => sum + value * value, 0);
+      const t = denominator ? Math.max(0, Math.min(1, -p.reduce((sum, value, axis) => sum + value * d[axis], 0) / denominator)) : 0;
+      expect(Math.hypot(...p.map((value, axis) => value + t * d[axis]))).toBeGreaterThanOrEqual(1 - 1e-8);
+    }
+  });
+
+  it('does not jump when a root moves by a tiny amount near the scalp', async () => {
+    const { constrainHairSamples } = await import('./head-collision');
+    const route = (offset: number) => {
+      const rootY = head.radii[1] * (1 + offset);
+      const output = constrainHairSamples([
+        { s: 0, point: [0, rootY, 0] },
+        { s: 0.001, point: [0, rootY - 0.001, 0] },
+        { s: 0.005, point: [0, rootY - 0.005, 0] },
+      ], head);
+      return output.find((sample) => sample.s === 0.001)!.point;
+    };
+    const a = route(0.999e-6), b = route(1.001e-6);
+    expect(Math.hypot(...a.map((value, axis) => value - b[axis]))).toBeLessThanOrEqual(0.0005);
+  });
+
   it('does not amplify tiny symmetric near-normal changes into a large direction jump', async () => {
     const { constrainHairSamples } = await import('./head-collision');
     const samples = (sign: number) => [

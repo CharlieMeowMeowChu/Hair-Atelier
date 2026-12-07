@@ -4,7 +4,7 @@ import type { EllipsoidCollider } from './head-collision';
 
 /** Clip the original triangles, preserving their actual surface and diagonal. */
 export function buildVisibleRibbon(samples: readonly HairCollisionSample[], length: number, width: number, collider: EllipsoidCollider): RibbonGeometryData {
-  const full = buildRibbonGeometryData(samples.map((sample) => sample.point), width, collider);
+  const full = buildRibbonGeometryData(samples.map((sample) => sample.point), width, collider, samples.map((sample) => sample.s));
   type Vertex = { p: [number, number, number]; s: number };
   const positions: number[] = [];
   const indices: number[] = [];

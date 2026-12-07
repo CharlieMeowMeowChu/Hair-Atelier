@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoHairState, HairEditor, pointAt, type Vec3 } from './hair-core';
-import { visibleHairSamples } from './visible-hair';
+import { visibleHairSamples, visibleTailIsCollapsed } from './visible-hair';
 import type { HairCollisionSample } from './head-collision';
 
 const head = { center: [0, 0, 0] as const, radii: [0.22, 0.2464, 0.2024] as const, clearance: 0.018 };
@@ -12,6 +12,34 @@ function at(samples: readonly HairCollisionSample[], s: number) {
   return a.point.map((v, n) => v + (b.point[n] - v) * t);
 }
 describe('visible curl prefix', () => {
+  it('distinguishes a collapsed long tail from a short or noncollapsed strand', () => {
+    const collapsed = [
+      { s: 0, point: [0, 0, 0] as const },
+      { s: 0.005, point: [0, 0.004, 0] as const },
+      { s: 0.1, point: [0, 0.004, 0] as const },
+    ];
+    expect(visibleTailIsCollapsed(collapsed, 0.1)).toBe(true);
+    expect(visibleTailIsCollapsed(collapsed.slice(0, 2), 0.005)).toBe(false);
+    expect(visibleTailIsCollapsed([...collapsed, { s: 0.11, point: [0, 0.0041, 0] }], 0.11)).toBe(false);
+    const base = createDemoHairState();
+    const short = { ...base.strands[0], root: [0, 0.3, 0] as Vec3, direction: [0, 1, 0] as Vec3, length: 0.005000005 };
+    expect(visibleTailIsCollapsed(visibleHairSamples(short, head), short.length)).toBe(false);
+  });
+
+  it('keeps a scalp-root prefix stable when a tight curl adds samples near the root', () => {
+    const base = createDemoHairState(), source = base.strands[0];
+    const normalized = Math.hypot(...source.root.map((value, axis) => value / head.radii[axis]));
+    const root: Vec3 = [source.root[0] / normalized, source.root[1] / normalized, source.root[2] / normalized];
+    const editor = new HairEditor({ ...base, strands: [{ ...source, root }] });
+    const samples = () => visibleHairSamples(editor.exportState().strands[0], head);
+    const before = samples(), start = 0.0023;
+    expect(editor.curlRange(source.id, { startS: start, endS: start + 0.05, radius: 0.005, pitch: 0.005, phase: 0.3, direction: 1 }).changed).toBe(true);
+    const after = samples();
+    for (let i = 0; i <= 20; i += 1) {
+      const s = start * i / 20, original = at(before, s), current = at(after, s);
+      expect(Math.hypot(...current.map((value, axis) => value - original[axis]))).toBeLessThanOrEqual(0.0005);
+    }
+  });
   it('retains the same visible centreline after a non-grid cut and growth', () => {
     const editor = new HairEditor(createDemoHairState());
     editor.curlRange('C', { startS: 0.04, endS: 0.4, radius: 0.025, pitch: 0.08, phase: 0.3, direction: 1 });
