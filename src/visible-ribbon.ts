@@ -2,13 +2,36 @@ import type { HairCollisionSample } from './head-collision';
 import { buildRibbonGeometryData, type RibbonGeometryData } from './ribbon-geometry';
 import type { EllipsoidCollider } from './head-collision';
 
+/** Keep the cut segment and its following segment, which determines the seam. */
+function visibleWindow(samples: readonly HairCollisionSample[], length: number): readonly HairCollisionSample[] {
+  if (samples.length < 3 || !Number.isFinite(length)) return samples;
+  let firstAfter = -1;
+  let firstDistinct = -1;
+  const root = samples[0].point;
+  for (let index = 0; index < samples.length; index += 1) {
+    const sample = samples[index];
+    // The full sequence controls whether the scalp taper is enabled. Do not
+    // truncate malformed coordinates and inadvertently change that behavior.
+    if (!Number.isFinite(sample.s) || (index > 0 && sample.s <= samples[index - 1].s)) return samples;
+    if (firstAfter < 0 && sample.s > length) firstAfter = index;
+    // The root frame searches forward for the first spatially distinct point.
+    if (firstDistinct < 0 && index > 0 && Math.hypot(
+      sample.point[0] - root[0], sample.point[1] - root[1], sample.point[2] - root[2],
+    ) > 1e-10) firstDistinct = index;
+  }
+  if (firstAfter < 0) return samples;
+  const end = Math.min(samples.length, Math.max(firstAfter + 2, firstDistinct + 2));
+  return end === samples.length ? samples : samples.slice(0, end);
+}
+
 /** Clip the original triangles, preserving their actual surface and diagonal. */
 export function buildVisibleRibbon(samples: readonly HairCollisionSample[], length: number, width: number, collider: EllipsoidCollider): RibbonGeometryData {
-  const full = buildRibbonGeometryData(samples.map((sample) => sample.point), width, collider, samples.map((sample) => sample.s));
+  const window = visibleWindow(samples, length);
+  const full = buildRibbonGeometryData(window.map((sample) => sample.point), width, collider, window.map((sample) => sample.s));
   type Vertex = { p: [number, number, number]; s: number };
   const positions: number[] = [];
   const indices: number[] = [];
-  const vertex = (index: number): Vertex => ({ p: [full.positions[index * 3], full.positions[index * 3 + 1], full.positions[index * 3 + 2]], s: samples[full.sampleIndices?.[index] ?? Math.floor(index / 2)].s });
+  const vertex = (index: number): Vertex => ({ p: [full.positions[index * 3], full.positions[index * 3 + 1], full.positions[index * 3 + 2]], s: window[full.sampleIndices?.[index] ?? Math.floor(index / 2)].s });
   for (let i = 0; i < full.indices.length; i += 3) {
     const triangle = [vertex(full.indices[i]), vertex(full.indices[i + 1]), vertex(full.indices[i + 2])];
     const polygon: Vertex[] = [];
