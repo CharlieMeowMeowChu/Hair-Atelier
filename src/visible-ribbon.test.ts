@@ -23,6 +23,34 @@ function maxSurfaceDistance(source: RibbonGeometryData, target: RibbonGeometryDa
   return max;
 }
 describe('visible ribbon clipping', () => {
+  it('preserves the existing clipped surface when a later sample has a duplicate arc coordinate', () => {
+    const source = createDemoHairState().strands[0];
+    const normalized = Math.hypot(...source.root.map((value, axis) => value / head.radii[axis]));
+    const root: [number, number, number] = [source.root[0] / normalized, source.root[1] / normalized, source.root[2] / normalized];
+    const samples = fullHairSamples({ ...source, root }, head);
+    const last = samples.at(-1)!;
+    // Existing behavior disables the material-coordinate taper for a full
+    // sequence with duplicate coordinates. An optimization must not silently
+    // re-enable it just because the duplicate lies beyond the cut.
+    const geometry = buildVisibleRibbon([...samples, { s: last.s, point: last.point }], 0.02, 0.006, head);
+    const surface = triangles(geometry), target = new Vector3(...root), nearest = new Vector3();
+    expect(surface.length).toBeGreaterThan(0);
+    expect(Math.min(...surface.map((triangle) => triangle.closestPointToPoint(target, nearest).distanceTo(target)))).toBeGreaterThan(0.001);
+  });
+
+  it('keeps the clipped scalp-root surface unchanged when the recorded tail grows much longer', () => {
+    const base = createDemoHairState(), source = base.strands[0];
+    const normalized = Math.hypot(...source.root.map((value, axis) => value / head.radii[axis]));
+    const root: [number, number, number] = [source.root[0] / normalized, source.root[1] / normalized, source.root[2] / normalized];
+    const editor = new HairEditor({ ...base, strands: [{ ...source, root, maximumLength: source.length }] });
+    expect(editor.curlRange(source.id, { startS: 0.0067, endS: source.length, radius: 0.005, pitch: 0.005, phase: 0.3, direction: 1 }).changed).toBe(true);
+    const clip = (length: number) => buildVisibleRibbon(fullHairSamples(editor.exportState().strands[0], head), length, 0.006, head);
+    const cuts = [0.0023, 0.005, 0.0067, 0.12373];
+    const before = cuts.map(clip);
+    expect(editor.growBy(source.id, 0.5).changed).toBe(true);
+    cuts.forEach((cut, index) => expect(clip(cut)).toEqual(before[index]));
+  });
+
   it('connects scalp-surface roots to a nondegenerate ribbon without entering the head', () => {
     for (const source of createDemoHairState().strands) {
       const normalized = Math.hypot(...source.root.map((value, axis) => value / head.radii[axis]));
