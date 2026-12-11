@@ -1,5 +1,6 @@
 import type { Vec3 } from './hair-core';
 import type { EllipsoidCollider } from './head-collision';
+import { ribbonTangentLookup } from './ribbon-tangents';
 
 export interface RibbonGeometryData {
   readonly positions: Float32Array;
@@ -39,20 +40,6 @@ function normalize(value: Vec3, fallback: Vec3): Vec3 {
   return valueLength > epsilon ? scale(value, 1 / valueLength) : fallback;
 }
 
-function tangentAt(points: readonly Vec3[], index: number): Vec3 {
-  // Use the incoming segment so editing the following interval does not
-  // rotate the ribbon at an otherwise unchanged boundary.
-  for (let previous = index - 1; previous >= 0; previous -= 1) {
-    const direction = subtract(points[index], points[previous]);
-    if (Math.hypot(...direction) > epsilon) return normalize(direction, [0, -1, 0]);
-  }
-  for (let next = index + 1; next < points.length; next += 1) {
-    const direction = subtract(points[next], points[index]);
-    if (Math.hypot(...direction) > epsilon) return normalize(direction, [0, -1, 0]);
-  }
-  return [0, -1, 0];
-}
-
 function fallbackSide(tangent: Vec3): Vec3 {
   const reference: Vec3 = Math.abs(tangent[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
   return normalize(cross(tangent, reference), [0, 0, 1]);
@@ -73,9 +60,10 @@ export function buildRibbonGeometryData(points: readonly Vec3[], widthMeters: nu
   }
   const halfWidth = widthMeters / 2;
   const sides: Vec3[] = [];
-  let side = fallbackSide(tangentAt(points, 0));
+  const tangentAt = ribbonTangentLookup(points);
+  let side = fallbackSide(tangentAt(0));
   for (let index = 0; index < points.length; index += 1) {
-    if (index > 0) side = transportSide(side, tangentAt(points, index));
+    if (index > 0) side = transportSide(side, tangentAt(index));
     sides.push(side);
   }
   // For any point on a centreline segment, minRadius * (normalised
