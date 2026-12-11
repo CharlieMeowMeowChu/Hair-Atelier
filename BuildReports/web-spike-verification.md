@@ -18,6 +18,7 @@
 | Production bundle 預算 | PASS | `Tools/check_bundle.mjs`：最大 JS bundle ≤600 KB raw／≤150 KB gzip；此為下載量 regression guard，不取代真機 FPS／memory 量測 |
 | 本機 Web server | PASS | Vite 在 127.0.0.1:5173 回應 HTML、manifest、service worker |
 | 本機 Chromium browser smoke | PASS | 2026-10-30：`npm run check:browser` 以 430×932 headless Chromium、DevTools Protocol 啟動本機 Vite，確認 canvas=1、`Rest arc s` overlay、模擬單指拖動及雙指 pinch 後畫面有變化；820×1180 tablet CSS layout 有單一 canvas、4 欄工具格及 ≥44px touch targets；按儲存後 IndexedDB v2 history 可讀回，重載後會自動讀回；待 Service Worker 接管後斷網重載仍可載入 canvas，且無 app runtime／console error（Vite 的預期 HMR 斷線訊息除外）。並驗證 430×932 直向 phone layout 的文件高度不超出 viewport、七個常用工具及「更多工具」入口存在。此為本機 smoke，不能取代 iPhone／iPad Safari 證據。 |
+| 捲髮拖動目標預覽 | PASS（桌面瀏覽器） | 捲髮開始時命中的髮束會一直保持高亮，拖經其他髮束或空白位置不會改變預覽目標，與放手後實際捲曲的目標一致。隔離 Chromium 測試由 C 拖至 D，確認只有 C 改變、髮根不動，並驗證空白起手不修改、取消、Undo／Redo 與重載；修正前原版會錯誤顯示 D。`npm run check:curl-target` 可重跑；未測 iPhone／iPad Safari。 |
 | 頭顱碰撞展示層 | IMPLEMENTED | 以橢球 collider 保留髮根，對穿頭的 render／pick centerline 線段插入繞行點及對應 Rest arc `s`；HairState 與歷史資料不會被改寫。數值測試涵蓋示範髮束捲、剪、增長時的中心線及部分髮片三角面；指定範例的可見髮片剪後保形亦已測試。若碰撞路徑無法安全建立，例如舊存檔髮根位於頭內，該束會被隱藏並排除拾取，顯示持續警示，原資料保留；不能聲稱所有情況均已防穿模。 |
 | 捲剪增長的髮片碰撞抽樣 | PASS | 固定種子測試對 A–D 示範導引束各取 60 組捲髮區段與方向，逐組捲→剪→增長，共檢查 720 個非空髮片的完整三角面；沒有發現穿入頭部橢球、路徑失敗或顯示層修改歷史。使用樣板捲髮工具的固定 radius／pitch／phase；不代表所有參數、真人頭模或 Safari 真機均通過。 |
 | 頭皮根部髮片退化 | PARTIAL | 當髮根剛好位於橢球頭皮，Float32 髮片可能生成零面積三角形，令最近點運算出現非數值；現移除這些沒有表面的三角形。若正長度髮束完全沒有可顯示髮片，會以現有警示提示並排除拾取，原始髮型仍保留；合法零長度不顯示警告。桌面測試覆蓋四個貼頭皮根部、塌縮／恢復拾取及存檔。現有預設髮根與頭皮仍有約 1–17 mm 間距，尚未修正；這不代表碰撞形狀或裝置驗收通過。 |

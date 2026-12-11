@@ -850,7 +850,9 @@ function startApp(): void {
     }
     if (tool === 'curl') {
       if (hasExceededDragThreshold(pointer, { x: event.clientX, y: event.clientY })) pointer.hasDragged = true;
-      showCursor(hitHair(event.clientX, event.clientY));
+      // Curl is committed to the strand hit on pointerdown; keep its preview
+      // fixed while the finger moves across other strands or empty space.
+      showCursor(pointer.hit);
       return;
     }
     if (tool === 'grow') { showCursor(hitHair(event.clientX, event.clientY)); return; }
