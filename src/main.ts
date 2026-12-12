@@ -20,6 +20,7 @@ import { freeCurlInterval } from './curl-target';
 import { effectiveCurlIntervals } from './arc-boundaries';
 import { growthMessage } from './growth-message';
 import { nearestVisibleHairHit } from './occlusion';
+import { zeroRootHits } from './zero-root-pick';
 import { clipSweepToBounds, sweepStepPixels } from './sweep-sampling';
 import { panCamera, type PanPosition } from './camera-pan';
 import { canRenderHistory } from './runtime-budget';
@@ -520,6 +521,13 @@ function startApp(): void {
     const y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pickPosition.set(x, y), camera);
     const candidates = raycaster.intersectObjects(lines, false);
+    if (tool === 'grow') {
+      // A legitimate zero-length strand has no line segment to raycast. Its
+      // actual root competes with line hits at the same depth and is checked
+      // against the same head/ear occlusion before it can be grown.
+      candidates.push(...zeroRootHits(raycaster, lines));
+      candidates.sort((a, b) => a.distance - b.distance);
+    }
     const intersection = nearestVisibleHairHit(candidates, cameraPosition, headRig, visibilityRaycaster);
     if (!intersection) return undefined;
     const { strandId, sampleS } = intersection.object.userData as {
@@ -527,7 +535,11 @@ function startApp(): void {
     };
     const line = intersection.object as Line;
     const position = line.geometry.getAttribute('position');
-    if (!position || !Array.isArray(sampleS) || sampleS.length < 2) return undefined;
+    if (!position || !Array.isArray(sampleS)) return undefined;
+    if (tool === 'grow' && sampleS.length === 1 && sampleS[0] === 0 && position.count === 1) {
+      return { id: strandId, s: 0, point: intersection.point.clone() };
+    }
+    if (sampleS.length < 2) return undefined;
     const segmentIndex = Math.max(0, Math.min(intersection.index ?? 0, sampleS.length - 2));
     const start: Vector3Tuple = [position.getX(segmentIndex), position.getY(segmentIndex), position.getZ(segmentIndex)];
     const end: Vector3Tuple = [position.getX(segmentIndex + 1), position.getY(segmentIndex + 1), position.getZ(segmentIndex + 1)];
