@@ -21,7 +21,17 @@ function visibleWindow(samples: readonly HairCollisionSample[], length: number):
   }
   if (firstAfter < 0) return samples;
   const end = Math.min(samples.length, Math.max(firstAfter + 2, firstDistinct + 2));
-  return end === samples.length ? samples : samples.slice(0, end);
+  if (end === samples.length) return samples;
+  // Every non-root tangent in the retained window must have a distinct
+  // earlier point. Distance from the root proves this cheaply; if it does
+  // not, retain the full tail so tangentAt can search forward past the cut.
+  // A point may be close to the root but far from another near-root point.
+  for (let index = 1; index < end; index += 1) {
+    const point = samples[index].point;
+    const distance = Math.hypot(point[0] - root[0], point[1] - root[1], point[2] - root[2]);
+    if (!Number.isFinite(distance) || distance <= 1e-10) return samples;
+  }
+  return samples.slice(0, end);
 }
 
 /** Clip the original triangles, preserving their actual surface and diagonal. */
