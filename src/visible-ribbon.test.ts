@@ -23,6 +23,40 @@ function maxSurfaceDistance(source: RibbonGeometryData, target: RibbonGeometryDa
   return max;
 }
 describe('visible ribbon clipping', () => {
+  it('keeps the full-tail tangent when all points stay close to the root', () => {
+    const q = 0.9e-10, a = q / Math.sqrt(2);
+    const samples = [
+      { s: 0, point: [0.3, 0, 0] as const },
+      { s: 0.001, point: [0.3 + q, 0, 0] as const },
+      { s: 0.002, point: [0.3 + q, 0, 0] as const },
+      { s: 0.003, point: [0.3 + q, 0, 0] as const },
+      { s: 0.004, point: [0.3 - a, 0, a] as const },
+    ];
+    // The duplicate material coordinate forces the complete path. This root
+    // is well outside the head, so disabling the scalp fan has no effect.
+    const fullPath = [...samples, samples[samples.length - 1]];
+    for (const cut of [0.0005, 0.001, 0.0015]) {
+      const expected = buildVisibleRibbon(fullPath, cut, 0.006, head);
+      expect(expected.indices.length).toBeGreaterThan(0);
+      expect(buildVisibleRibbon(samples, cut, 0.006, head)).toEqual(expected);
+    }
+  });
+
+  it('keeps the full-tail tangent for a near-root point even after the root has a distinct point', () => {
+    const e = 1e-10, root = 0.3;
+    const samples = [
+      { s: 0, point: [root, 0, 0] as const },
+      { s: 0.001, point: [root + 0.9 * e, 0, 0] as const },
+      { s: 0.002, point: [root + 1.1 * e, 0, 0] as const },
+      { s: 0.003, point: [root + 0.2 * e, 0, 0] as const },
+      { s: 0.004, point: [root + 0.2 * e, 0, 0] as const },
+      { s: 0.005, point: [root - 0.8 * e, 0, 0.6 * e] as const },
+    ];
+    const expected = buildVisibleRibbon([...samples, samples[samples.length - 1]], 0.0025, 0.006, head);
+    expect(expected.indices.length).toBeGreaterThan(0);
+    expect(buildVisibleRibbon(samples, 0.0025, 0.006, head)).toEqual(expected);
+  });
+
   it('preserves the existing clipped surface when a later sample has a duplicate arc coordinate', () => {
     const source = createDemoHairState().strands[0];
     const normalized = Math.hypot(...source.root.map((value, axis) => value / head.radii[axis]));
