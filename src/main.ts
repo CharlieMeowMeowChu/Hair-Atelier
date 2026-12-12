@@ -4,7 +4,7 @@ import {
   TorusGeometry, Vector2, Vector3, WebGLRenderer, type Vector3Tuple,
 } from 'three';
 import './style.css';
-import { createDemoHairState, HairEditor, parseEditorHistory, parseHairState, type Vec3 } from './hair-core';
+import { createDemoHairState, cutLengthAt, HairEditor, parseEditorHistory, parseHairState, type HairState, type Vec3 } from './hair-core';
 import { assessActionIntent } from './constraint-graph';
 import { hasExceededDragThreshold } from './input-gesture';
 import { projectPointToArcSegment } from './line-arc';
@@ -369,6 +369,11 @@ function startApp(): void {
   scissorsCursor.add(bladeA, bladeB, new Mesh(new CircleGeometry(0.006, 16), new MeshBasicMaterial({ color: '#ffffff' })));
   scissorsCursor.visible = false;
   scene.add(scissorsCursor);
+  // Mark every pending cut, including targets no longer under the finger.
+  const cutMarkerGeometry = new RingGeometry(0.012, 0.016, 20);
+  const cutMarkerMaterial = new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide, depthTest: false });
+  const cutMarkers: Mesh[] = [];
+  function hideCutMarkers(): void { for (const marker of cutMarkers) marker.visible = false; }
 
   function createRibbonGeometry(fullSamples: ReturnType<typeof fullHairSamples>, length: number): BufferGeometry {
     const data = buildVisibleRibbon(fullSamples, length, guideRibbonWidthMeters, headCollider);
@@ -579,25 +584,79 @@ function startApp(): void {
     return hits;
   }
 
-  type SweepGesture = { x: number; y: number; hasDragged: boolean; hit?: HairHit; cuts: Map<string, number>; clippedIds: Set<string> };
+  type SweepGesture = { x: number; y: number; hasDragged: boolean; hit?: HairHit; cuts: Map<string, number>;
+    clippedIds: Set<string>; cutState?: HairState; cutPreviews: Map<string, HairHit> };
+
+  function updateCutPreview(gesture: SweepGesture, strandId: string): void {
+    gesture.cutPreviews.delete(strandId);
+    const state = gesture.cutState, requested = gesture.cuts.get(strandId);
+    const strand = state?.strands.find((item) => item.id === strandId);
+    if (!state || !strand || requested === undefined || !Number.isFinite(requested)) return;
+    const s = cutLengthAt(strand.length, requested);
+    if (s >= strand.length || assessActionIntent(state, { type: 'cut', strandId, atS: s }).decision !== 'Allowed') return;
+    const line = hairLines.get(strandId)?.line;
+    const position = line?.geometry.getAttribute('position');
+    const sampleS = line?.userData.sampleS as readonly number[] | undefined;
+    if (!line || !position || !Array.isArray(sampleS) || sampleS.length !== position.count || sampleS.length < 2) return;
+    const next = sampleS.findIndex((value) => value >= s);
+    if (next < 0) return;
+    const previous = Math.max(0, next - 1), startS = sampleS[previous], endS = sampleS[next];
+    const t = startS === endS ? 0 : (s - startS) / (endS - startS);
+    const point = new Vector3(position.getX(previous), position.getY(previous), position.getZ(previous))
+      .lerp(new Vector3(position.getX(next), position.getY(next), position.getZ(next)), t);
+    gesture.cutPreviews.set(strandId, { id: strandId, s, point: line.localToWorld(point) });
+  }
+
+  function showCutPreviews(gesture: SweepGesture): void {
+    hideCutMarkers();
+    const previews = [...gesture.cutPreviews.values()];
+    for (let index = 0; index < previews.length; index += 1) {
+      let marker = cutMarkers[index];
+      if (!marker) {
+        marker = new Mesh(cutMarkerGeometry, cutMarkerMaterial);
+        marker.renderOrder = 999;
+        scene.add(marker);
+        cutMarkers.push(marker);
+      }
+      marker.position.copy(previews[index].point);
+      marker.quaternion.copy(camera.quaternion);
+      marker.visible = true;
+    }
+    const selected = previews.at(-1);
+    selectedId = selected?.id;
+    selectedS = selected?.s;
+    previewCutS = selected?.s;
+    cursor.visible = false;
+    scissorsCursor.visible = false;
+    updateOverlay();
+    highlightHair(undefined, new Set(previews.map((value) => value.id)));
+  }
+
   function collectSweep(gesture: SweepGesture, mode: 'cut' | 'clip', x: number, y: number): HairHit[] {
     if (!gesture.hasDragged && !hasExceededDragThreshold(gesture, { x, y })) return [];
     const hits = sweepHits(gesture.x, gesture.y, x, y);
     if (!gesture.hasDragged && gesture.hit) hits.unshift(gesture.hit);
     gesture.hasDragged = true;
+    const changedCuts = new Set<string>();
     for (const hit of hits) {
-      if (mode === 'cut') gesture.cuts.set(hit.id, Math.min(gesture.cuts.get(hit.id) ?? hit.s, hit.s));
-      else gesture.clippedIds.add(hit.id);
+      if (mode === 'cut') {
+        const previous = gesture.cuts.get(hit.id);
+        if (previous === undefined || hit.s < previous) {
+          gesture.cuts.set(hit.id, hit.s);
+          changedCuts.add(hit.id);
+        }
+      } else gesture.clippedIds.add(hit.id);
     }
+    for (const id of changedCuts) updateCutPreview(gesture, id);
     gesture.x = x;
     gesture.y = y;
     return hits;
   }
 
-  function highlightHair(strandId?: string): void {
+  function highlightHair(strandId?: string, strandIds?: ReadonlySet<string>): void {
     for (const [id, record] of hairLines) {
       (record.ribbon.material as MeshBasicMaterial).color.set(
-        id === strandId ? '#ffffff' : selectedStrandIds.has(id) ? '#ffeaf1' : colorForStrand(id),
+        id === strandId || strandIds?.has(id) ? '#ffffff' : selectedStrandIds.has(id) ? '#ffeaf1' : colorForStrand(id),
       );
     }
     requestRender();
@@ -626,7 +685,7 @@ function startApp(): void {
     headRig.rotation.set(rotationX, rotationY, 0);
     requestRender();
   }
-  let pointer: { pointerId: number; tool: Tool; x: number; y: number; startX: number; startY: number; hasDragged: boolean; hit?: HairHit; cuts: Map<string, number>; clippedIds: Set<string>; curlStartX?: number; combStart?: { x: number; y: number } } | undefined;
+  let pointer: (SweepGesture & { pointerId: number; tool: Tool; startX: number; startY: number; curlStartX?: number; combStart?: { x: number; y: number } }) | undefined;
   const activePointers = new Map<number, { x: number; y: number }>();
   let lastPinchDistance: number | undefined;
   let lastPinchCenter: PanPosition | undefined;
@@ -637,6 +696,7 @@ function startApp(): void {
     lastPinchCenter = undefined;
     cursor.visible = false;
     scissorsCursor.visible = false;
+    hideCutMarkers();
     selectedS = undefined;
     previewCutS = undefined;
     updateOverlay();
@@ -818,6 +878,7 @@ function startApp(): void {
       pointer = undefined;
       cursor.visible = false;
       scissorsCursor.visible = false;
+      hideCutMarkers();
       selectedS = undefined;
       previewCutS = undefined;
       updateOverlay();
@@ -833,7 +894,7 @@ function startApp(): void {
     const hit = hitHair(event.clientX, event.clientY);
     const cuts = new Map<string, number>();
     const clippedIds = new Set<string>();
-    pointer = { pointerId: event.pointerId, tool, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, hasDragged: false, hit, cuts, clippedIds, curlStartX: event.clientX, combStart: { x: event.clientX, y: event.clientY } };
+    pointer = { pointerId: event.pointerId, tool, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, hasDragged: false, hit, cuts, clippedIds, cutState: tool === 'cut' ? editor.exportState() : undefined, cutPreviews: new Map(), curlStartX: event.clientX, combStart: { x: event.clientX, y: event.clientY } };
     renderer.domElement.setPointerCapture(event.pointerId);
     lastPinchDistance = pinchDistance();
     lastPinchCenter = pinchCenter();
@@ -848,10 +909,9 @@ function startApp(): void {
     if (tool === 'cut' || tool === 'clip') {
       const hits = collectSweep(pointer, tool, event.clientX, event.clientY);
       const latest = hits.at(-1);
-      if (pointer.hasDragged) showCursor(latest);
-      if (tool === 'cut' && latest) {
-        previewCutS = pointer.cuts.get(latest.id);
-        updateOverlay();
+      if (pointer.hasDragged) {
+        if (tool === 'cut') showCutPreviews(pointer);
+        else showCursor(latest);
       }
       return;
     }
@@ -928,6 +988,7 @@ function startApp(): void {
     pointer = undefined;
     cursor.visible = false;
     scissorsCursor.visible = false;
+    hideCutMarkers();
     selectedS = undefined;
     previewCutS = undefined;
     updateOverlay();
@@ -1265,12 +1326,14 @@ function startApp(): void {
   });
   document.querySelector<HTMLButtonElement>('#undo')?.addEventListener('click', () => {
     if (!editor.canUndo) return;
+    cancelActiveGesture();
     editor.undo();
     persistState();
     redraw();
   });
-  document.querySelector<HTMLButtonElement>('#redo')?.addEventListener('click', () => { if (!editor.canRedo) return; editor.redo(); persistState(); redraw(); });
+  document.querySelector<HTMLButtonElement>('#redo')?.addEventListener('click', () => { if (!editor.canRedo) return; cancelActiveGesture(); editor.redo(); persistState(); redraw(); });
   document.querySelector<HTMLButtonElement>('#clear-selection')?.addEventListener('click', () => {
+    cancelActiveGesture();
     selectedStrandIds.clear();
     selectedId = undefined;
     redraw();
@@ -1353,6 +1416,7 @@ function startApp(): void {
     })();
   });
   document.querySelector<HTMLButtonElement>('#reset')?.addEventListener('click', () => {
+    cancelActiveGesture();
     const changed = applyEdit((candidate) => candidate.resetTo(createDemoHairState()), (result) => result);
     if (changed === undefined) return;
     selectedStrandIds.clear();
@@ -1362,6 +1426,7 @@ function startApp(): void {
     appStatus.textContent = changed ? '已重設樣板，可按 Undo 還原' : '樣板已是初始狀態';
   });
   document.querySelector<HTMLButtonElement>('#front')?.addEventListener('click', () => {
+    cancelActiveGesture();
     rotationX = 0;
     rotationY = 0;
     camera.position.set(0, 0.05, 1.35);
