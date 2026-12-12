@@ -44,6 +44,7 @@
 | 回正面視角 | IMPLEMENTED | 將水平／垂直旋轉及縮放重設為固定正面視角；不修改任何 HairState 或 Undo／Redo 歷史 |
 | 觸控剪／捲／增長原型 | IMPLEMENTED | 剪刀會把 Three.js Line 命中的 rendered segment 投影並插值為 Rest arc `s`，再累積拖掃最低值，放手才 Cut；仍未使用完整 PickProxy／capsule 可見性策略。剪刀與捲髮器單次點按不會誤套用，兩者均須拖過 6 px；捲髮器對命中束的局部區間建立 Curl；增髮只對點按的髮束 Grow；Undo／Redo／重設可用 |
 | 零長髮束增長拾取 | PASS（桌面瀏覽器） | 合法的零長存檔沒有可拾取的線段；現於增髮工具按髮根真實位置提供暫態點拾取，與一般髮束按深度排序，並沿用頭顱／耳朵遮擋與無法安全顯示的排除規則。隔離 Chromium 測試驗證實際增長、另一束不變、取消、Undo／Redo、重載、剪刀排除及前後遮擋；現有剪髮最短留髮規則不變。`npm run check:zero-root` 可重跑；未測 iPhone／iPad Safari。 |
+| 增髮點按目標預覽 | PASS（桌面瀏覽器） | 增髮按下後，在點按門檻內維持起手目標預覽；移動超過門檻會清除預覽且不提交增髮。隔離 Chromium 測試確認兩束相距很近時預覽與實際修改一致，並驗證空白起手、取消、Undo／Redo、重載和零長髮根；正常未按下時仍可預覽。`npm run check:grow-target` 可重跑，未測 iPhone／iPad Safari。 |
 | 電剪原型 | IMPLEMENTED | 1–20 cm 可調 guard length；拖掃命中束後放手才以該長度修短，單次點按不會誤剪，已短於 guard 的髮束不變；一次手勢一個 Undo |
 | 梳子／手指撥髮原型 | IMPLEMENTED | 命中髮束後拖動以可保存的導引方向偏移撥髮；髮根固定，剪後保留段、增長與保存均保留該方向資料 |
 | 分界原型 | IMPLEMENTED | 頭皮區域水平拖動超過 6 px 後，按髮根相對分界位置重新導向左右束；根部固定、既有梳髮 direction 不被清除；尚未有頭皮貼合線及區域平滑插值 |

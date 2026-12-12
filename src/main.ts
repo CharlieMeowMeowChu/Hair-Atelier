@@ -867,7 +867,11 @@ function startApp(): void {
       showCursor(pointer.hit);
       return;
     }
-    if (tool === 'grow') { showCursor(hitHair(event.clientX, event.clientY)); return; }
+    if (tool === 'grow') {
+      // A grow tap applies to the original hit; long drags apply nothing.
+      showCursor(pointer.hasDragged ? undefined : pointer.hit);
+      return;
+    }
     if (tool !== 'rotate') return;
     const nextPinchDistance = pinchDistance();
     const nextPinchCenter = pinchCenter();
