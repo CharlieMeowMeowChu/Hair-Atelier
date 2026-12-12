@@ -84,6 +84,10 @@ export interface CutTarget {
 }
 
 const minimumStubble = 0.01;
+/** The material length a successful cut would retain. */
+export function cutLengthAt(currentLength: number, requestedLength: number): number {
+  return Math.max(minimumStubble, Math.min(requestedLength, currentLength));
+}
 // Temporary technical-spike bound; final limit remains subject to device testing.
 export const prototypeGrowthLimitMeters = 2;
 const copyState = (state: HairState): HairState => structuredClone(state);
@@ -418,7 +422,7 @@ export class HairEditor {
   public cutAt(strandId: string, arcLengthMeters: number): EditResult {
     const strand = this.state.strands.find((candidate) => candidate.id === strandId);
     if (!strand || !Number.isFinite(arcLengthMeters)) return { changed: false, reason: 'Invalid target', strandId };
-    const length = Math.max(minimumStubble, Math.min(arcLengthMeters, strand.length));
+    const length = cutLengthAt(strand.length, arcLengthMeters);
     if (length >= strand.length) return { changed: false, reason: 'No downstream geometry selected', strandId };
     const constraint = assessActionIntent(this.state, { type: 'cut', strandId, atS: length });
     if (constraint.decision !== 'Allowed') return { changed: false, reason: constraint.message, strandId };
@@ -442,7 +446,7 @@ export class HairEditor {
     for (const strand of this.state.strands) {
       const requested = shortestByStrand.get(strand.id);
       if (requested === undefined) continue;
-      const length = Math.max(minimumStubble, Math.min(requested, strand.length));
+      const length = cutLengthAt(strand.length, requested);
       if (length >= strand.length) continue;
       const constraint = assessActionIntent(this.state, { type: 'cut', strandId: strand.id, atS: length });
       if (constraint.decision !== 'Allowed') continue;

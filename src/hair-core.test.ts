@@ -73,6 +73,16 @@ describe('HairEditor core invariants', () => {
     expect(canonicalState(editor.exportState())).toBe(initial);
   });
 
+  it('uses the actual minimum remaining length for multi-strand cuts', () => {
+    const editor = new HairEditor(createDemoHairState());
+    const results = editor.cutManyAt([
+      { strandId: 'A', arcLengthMeters: 0.004 },
+      { strandId: 'B', arcLengthMeters: 0.02 },
+    ]);
+    expect(results.map((result) => [result.strandId, result.newLength])).toEqual([['A', 0.01], ['B', 0.02]]);
+    expect(editor.cutManyAt([{ strandId: 'A', arcLengthMeters: 0.001 }])).toEqual([]);
+  });
+
   it('clips only selected strands down to the requested guard length', () => {
     const editor = new HairEditor(createDemoHairState());
     const before = editor.exportState();
