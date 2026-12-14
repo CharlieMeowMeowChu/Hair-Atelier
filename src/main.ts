@@ -22,6 +22,7 @@ import { growthMessage } from './growth-message';
 import { nearestVisibleHairHit } from './occlusion';
 import { zeroRootHits } from './zero-root-pick';
 import { clipSweepToBounds, sweepStepPixels } from './sweep-sampling';
+import { coalescedSweepPoints } from './coalesced-sweep';
 import { panCamera, type PanPosition } from './camera-pan';
 import { canRenderHistory } from './runtime-budget';
 import { monitorOfflineStatus } from './offline-status';
@@ -559,32 +560,36 @@ function startApp(): void {
     };
   }
 
-  function sweepHits(fromX: number, fromY: number, toX: number, toY: number): HairHit[] {
-    const context = preparePickContext();
-    const clipped = clipSweepToBounds({ x: fromX, y: fromY }, { x: toX, y: toY }, context.rect);
-    if (!clipped) return [];
-    const distance = Math.hypot(clipped.to.x - clipped.from.x, clipped.to.y - clipped.from.y);
+  interface SweepContext { readonly pick: PickContext; readonly spacing: number }
+  function prepareSweepContext(): SweepContext {
+    const pick = preparePickContext();
     // Use the smallest expected screen-space target across the head and visible
     // strand range, rather than a fixed gap that can skip narrow targets.
     const radius = MathUtils.clamp(0.014 * camera.position.z / 1.35, 0.01, 0.025);
-    const maxDistance = Math.max(0.01, ...context.lines.map((line) => {
+    const maxDistance = Math.max(0.01, ...pick.lines.map((line) => {
       const sphere = line.geometry.boundingSphere;
       if (!sphere) return 0;
       const center = sphere.center.clone().applyMatrix4(line.matrixWorld);
-      return context.cameraPosition.distanceTo(center) + sphere.radius * line.matrixWorld.getMaxScaleOnAxis();
+      return pick.cameraPosition.distanceTo(center) + sphere.radius * line.matrixWorld.getMaxScaleOnAxis();
     }));
     const spacing = sweepStepPixels(radius, renderer.domElement.clientHeight, MathUtils.degToRad(camera.fov), maxDistance);
-    const steps = Math.max(1, Math.ceil(distance / spacing));
+    return { pick, spacing };
+  }
+  function sweepHits(fromX: number, fromY: number, toX: number, toY: number, context = prepareSweepContext()): HairHit[] {
+    const clipped = clipSweepToBounds({ x: fromX, y: fromY }, { x: toX, y: toY }, context.pick.rect);
+    if (!clipped) return [];
+    const distance = Math.hypot(clipped.to.x - clipped.from.x, clipped.to.y - clipped.from.y);
+    const steps = Math.max(1, Math.ceil(distance / context.spacing));
     const hits: HairHit[] = [];
     for (let step = 0; step <= steps; step += 1) {
       const t = step / steps;
-      const hit = hitHair(clipped.from.x + (clipped.to.x - clipped.from.x) * t, clipped.from.y + (clipped.to.y - clipped.from.y) * t, context);
+      const hit = hitHair(clipped.from.x + (clipped.to.x - clipped.from.x) * t, clipped.from.y + (clipped.to.y - clipped.from.y) * t, context.pick);
       if (hit) hits.push(hit);
     }
     return hits;
   }
 
-  type SweepGesture = { x: number; y: number; hasDragged: boolean; hit?: HairHit; cuts: Map<string, number>;
+  type SweepGesture = { x: number; y: number; startX: number; startY: number; hasDragged: boolean; hit?: HairHit; cuts: Map<string, number>;
     clippedIds: Set<string>; cutState?: HairState; cutPreviews: Map<string, HairHit> };
 
   function updateCutPreview(gesture: SweepGesture, strandId: string): void {
@@ -632,12 +637,15 @@ function startApp(): void {
     highlightHair(undefined, new Set(previews.map((value) => value.id)));
   }
 
-  function collectSweep(gesture: SweepGesture, mode: 'cut' | 'clip', x: number, y: number): HairHit[] {
-    if (!gesture.hasDragged && !hasExceededDragThreshold(gesture, { x, y })) return [];
-    const hits = sweepHits(gesture.x, gesture.y, x, y);
-    if (!gesture.hasDragged && gesture.hit) hits.unshift(gesture.hit);
-    gesture.hasDragged = true;
-    const changedCuts = new Set<string>();
+  function collectSweep(gesture: SweepGesture, mode: 'cut' | 'clip', x: number, y: number, context?: SweepContext, batchChangedCuts?: Set<string>): HairHit[] {
+    const wasDragging = gesture.hasDragged;
+    const crossedThreshold = !wasDragging && hasExceededDragThreshold({ x: gesture.startX, y: gesture.startY }, { x, y });
+    if (mode === 'clip' && !wasDragging && !crossedThreshold) return [];
+    if (mode === 'cut' && x === gesture.x && y === gesture.y) return [];
+    const hits = sweepHits(gesture.x, gesture.y, x, y, context);
+    if (!wasDragging && gesture.hit) hits.unshift(gesture.hit);
+    if (crossedThreshold) gesture.hasDragged = true;
+    const changedCuts = batchChangedCuts ?? new Set<string>();
     for (const hit of hits) {
       if (mode === 'cut') {
         const previous = gesture.cuts.get(hit.id);
@@ -647,7 +655,9 @@ function startApp(): void {
         }
       } else gesture.clippedIds.add(hit.id);
     }
-    for (const id of changedCuts) updateCutPreview(gesture, id);
+    if (!batchChangedCuts && gesture.hasDragged) {
+      for (const id of wasDragging ? changedCuts : gesture.cuts.keys()) updateCutPreview(gesture, id);
+    }
     gesture.x = x;
     gesture.y = y;
     return hits;
@@ -685,7 +695,7 @@ function startApp(): void {
     headRig.rotation.set(rotationX, rotationY, 0);
     requestRender();
   }
-  let pointer: (SweepGesture & { pointerId: number; tool: Tool; startX: number; startY: number; curlStartX?: number; combStart?: { x: number; y: number } }) | undefined;
+  let pointer: (SweepGesture & { pointerId: number; tool: Tool; curlStartX?: number; combStart?: { x: number; y: number } }) | undefined;
   const activePointers = new Map<number, { x: number; y: number }>();
   let lastPinchDistance: number | undefined;
   let lastPinchCenter: PanPosition | undefined;
@@ -906,13 +916,25 @@ function startApp(): void {
     activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (!pointer || (tool !== 'rotate' && event.pointerId !== pointer.pointerId)) return;
     if (['select', 'grow', 'tuck', 'ponytail', 'halfup', 'pair', 'braid', 'sweep'].includes(tool) && hasExceededDragThreshold(pointer, { x: event.clientX, y: event.clientY })) pointer.hasDragged = true;
-    if (tool === 'cut' || tool === 'clip') {
-      const hits = collectSweep(pointer, tool, event.clientX, event.clientY);
-      const latest = hits.at(-1);
+    if (tool === 'cut') {
+      const points = coalescedSweepPoints(event);
+      if (!points.some((point) => point.x !== pointer!.x || point.y !== pointer!.y)) return;
+      // Keep tentative hits while the finger is inside the tap threshold.
+      // They become actionable only if the gesture later crosses it; this
+      // retains early turns without storing an unbounded history of points.
+      const wasDragging = pointer.hasDragged;
+      const context = prepareSweepContext(), changedCuts = new Set<string>();
+      for (const point of points) collectSweep(pointer, 'cut', point.x, point.y, context, changedCuts);
       if (pointer.hasDragged) {
-        if (tool === 'cut') showCutPreviews(pointer);
-        else showCursor(latest);
+        for (const id of wasDragging ? changedCuts : pointer.cuts.keys()) updateCutPreview(pointer, id);
+        showCutPreviews(pointer);
       }
+      return;
+    }
+    if (tool === 'clip') {
+      const hits = collectSweep(pointer, 'clip', event.clientX, event.clientY);
+      const latest = hits.at(-1);
+      if (pointer.hasDragged) showCursor(latest);
       return;
     }
     if (tool === 'comb') { showCursor(hitHair(event.clientX, event.clientY)); return; }
@@ -1003,7 +1025,7 @@ function startApp(): void {
       commitTap(tool, gesture.hit);
       return;
     }
-    if (tool === 'cut' && gesture.cuts.size > 0) {
+    if (tool === 'cut' && gesture.hasDragged && gesture.cuts.size > 0) {
       const targets = [...gesture.cuts].map(([strandId, arcLengthMeters]) => ({ strandId, arcLengthMeters }));
       const blocked = targets.map((target) => assessActionIntent(editor.exportState(), { type: 'cut', strandId: target.strandId, atS: target.arcLengthMeters }))
         .find((assessment) => assessment.decision !== 'Allowed');
