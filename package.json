@@ -17,6 +17,7 @@
     "check:compact-viewport": "node Tools/compact-viewport-smoke.mjs",
     "check:twenty-guides": "node Tools/twenty-guides-smoke.mjs",
     "check:curl-suffix": "node Tools/curl-suffix-browser-smoke.mjs",
+    "check:curl-direction": "node Tools/curl-direction-browser-smoke.mjs",
     "check:curl-target": "node Tools/curl-target-preview-smoke.mjs",
     "check:cut-target": "node Tools/cut-preview-target-smoke.mjs",
     "check:cut-coalesced": "node Tools/cut-coalesced-smoke.mjs",

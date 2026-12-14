@@ -6,7 +6,7 @@ import {
 import './style.css';
 import { createDemoHairState, cutLengthAt, HairEditor, parseEditorHistory, parseHairState, type HairState, type Vec3 } from './hair-core';
 import { assessActionIntent } from './constraint-graph';
-import { hasExceededDragThreshold } from './input-gesture';
+import { curlDirectionFromDrag, hasExceededDragThreshold } from './input-gesture';
 import { projectPointToArcSegment } from './line-arc';
 import { RecentMeasurements } from './performance-metrics';
 import { buildVisibleRibbon } from './visible-ribbon';
@@ -695,7 +695,7 @@ function startApp(): void {
     headRig.rotation.set(rotationX, rotationY, 0);
     requestRender();
   }
-  let pointer: (SweepGesture & { pointerId: number; tool: Tool; curlStartX?: number; combStart?: { x: number; y: number } }) | undefined;
+  let pointer: (SweepGesture & { pointerId: number; tool: Tool; combStart?: { x: number; y: number } }) | undefined;
   const activePointers = new Map<number, { x: number; y: number }>();
   let lastPinchDistance: number | undefined;
   let lastPinchCenter: PanPosition | undefined;
@@ -904,7 +904,7 @@ function startApp(): void {
     const hit = hitHair(event.clientX, event.clientY);
     const cuts = new Map<string, number>();
     const clippedIds = new Set<string>();
-    pointer = { pointerId: event.pointerId, tool, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, hasDragged: false, hit, cuts, clippedIds, cutState: tool === 'cut' ? editor.exportState() : undefined, cutPreviews: new Map(), curlStartX: event.clientX, combStart: { x: event.clientX, y: event.clientY } };
+    pointer = { pointerId: event.pointerId, tool, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, hasDragged: false, hit, cuts, clippedIds, cutState: tool === 'cut' ? editor.exportState() : undefined, cutPreviews: new Map(), combStart: { x: event.clientX, y: event.clientY } };
     renderer.domElement.setPointerCapture(event.pointerId);
     lastPinchDistance = pinchDistance();
     lastPinchCenter = pinchCenter();
@@ -1059,7 +1059,8 @@ function startApp(): void {
     if (tool === 'curl' && gesture.hit && gesture.hasDragged) {
       const strand = editor.exportState().strands.find((item) => item.id === gesture.hit?.id);
       if (!strand) return;
-      const direction = event.clientX - (gesture.curlStartX ?? event.clientX) >= 0 ? 1 : -1;
+      const direction = curlDirectionFromDrag(gesture.startX, event.clientX);
+      if (direction === undefined) return;
       const spanSetting = document.querySelector<HTMLSelectElement>('#curl-span')?.value ?? 'auto';
       const span = spanSetting === 'auto' ? undefined : Number(spanSetting);
       const interval = freeCurlInterval(gesture.hit.s, strand.length, strand.curls, span);
