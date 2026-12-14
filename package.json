@@ -22,6 +22,7 @@
     "check:cut-coalesced": "node Tools/cut-coalesced-smoke.mjs",
     "check:zero-root": "node Tools/zero-root-growth-smoke.mjs",
     "check:grow-target": "node Tools/grow-target-preview-smoke.mjs",
+    "check:grow-coalesced": "node Tools/coalesced-grow-tap-smoke.mjs",
     "check:offline-build": "node Tools/check_offline_build.mjs",
     "check:offline-browser": "node Tools/first-visit-offline-smoke.mjs",
     "check:offline-upgrade": "node Tools/service-worker-update-smoke.mjs",
