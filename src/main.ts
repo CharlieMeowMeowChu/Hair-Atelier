@@ -640,8 +640,7 @@ function startApp(): void {
   function collectSweep(gesture: SweepGesture, mode: 'cut' | 'clip', x: number, y: number, context?: SweepContext, batchChangedCuts?: Set<string>): HairHit[] {
     const wasDragging = gesture.hasDragged;
     const crossedThreshold = !wasDragging && hasExceededDragThreshold({ x: gesture.startX, y: gesture.startY }, { x, y });
-    if (mode === 'clip' && !wasDragging && !crossedThreshold) return [];
-    if (mode === 'cut' && x === gesture.x && y === gesture.y) return [];
+    if (x === gesture.x && y === gesture.y) return [];
     const hits = sweepHits(gesture.x, gesture.y, x, y, context);
     if (!wasDragging && gesture.hit) hits.unshift(gesture.hit);
     if (crossedThreshold) gesture.hasDragged = true;
@@ -938,8 +937,13 @@ function startApp(): void {
       return;
     }
     if (tool === 'clip') {
-      const hits = collectSweep(pointer, 'clip', event.clientX, event.clientY);
-      const latest = hits.at(-1);
+      // Like scissors, a coalesced move may turn across hair before ending
+      // elsewhere. Retain tentative hits until the drag threshold is met.
+      const points = coalescedSweepPoints(event);
+      if (!points.some((point) => point.x !== pointer!.x || point.y !== pointer!.y)) return;
+      const context = prepareSweepContext();
+      let latest: HairHit | undefined;
+      for (const point of points) latest = collectSweep(pointer, 'clip', point.x, point.y, context).at(-1) ?? latest;
       if (pointer.hasDragged) showCursor(latest);
       return;
     }
@@ -1043,7 +1047,7 @@ function startApp(): void {
         ? `一次剪短 ${results.map((result) => result.strandId).join('、')} 共 ${results.length} 束${blocked ? '；部分髮束未剪：' + blocked.message : ''}`
         : blocked?.message ?? '剪刀未切到可移除的髮尾';
     }
-    if (tool === 'clip' && gesture.clippedIds.size > 0) {
+    if (tool === 'clip' && gesture.hasDragged && gesture.clippedIds.size > 0) {
       const guard = Number(document.querySelector<HTMLInputElement>('#clipper-length')?.value ?? 6) / 100;
       const targetIds = [...gesture.clippedIds];
       const blocked = targetIds.map((strandId) => assessActionIntent(editor.exportState(), { type: 'cut', strandId, atS: guard }))
