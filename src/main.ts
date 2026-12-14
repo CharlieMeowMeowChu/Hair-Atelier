@@ -915,7 +915,13 @@ function startApp(): void {
     if (!activePointers.has(event.pointerId)) return;
     activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (!pointer || (tool !== 'rotate' && event.pointerId !== pointer.pointerId)) return;
-    if (['select', 'grow', 'tuck', 'ponytail', 'halfup', 'pair', 'braid', 'sweep'].includes(tool) && hasExceededDragThreshold(pointer, { x: event.clientX, y: event.clientY })) pointer.hasDragged = true;
+    if (['select', 'grow', 'tuck', 'ponytail', 'halfup', 'pair', 'braid', 'sweep'].includes(tool) && !pointer.hasDragged) {
+      // A delivered endpoint can return to the start after an intermediate
+      // coalesced point exceeded the tap threshold. Never turn that drag into
+      // a tap merely because its last position moved back.
+      const start = { x: pointer.startX, y: pointer.startY };
+      if (coalescedSweepPoints(event).some((point) => hasExceededDragThreshold(start, point))) pointer.hasDragged = true;
+    }
     if (tool === 'cut') {
       const points = coalescedSweepPoints(event);
       if (!points.some((point) => point.x !== pointer!.x || point.y !== pointer!.y)) return;
