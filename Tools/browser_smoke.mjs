@@ -98,6 +98,20 @@ async function screenshot(client) {
   return (await client.command('Page.captureScreenshot', { format: 'png' })).data;
 }
 
+async function waitForCutPreview(client) {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const ready = await evaluate(client, `(() => {
+      const confirm = document.querySelector('#confirm-sweep');
+      const status = document.querySelector('#status').textContent;
+      return (!confirm.hidden && !confirm.disabled) || status.includes('一次剪短') || status.includes('切口不在可見畫面');
+    })()`);
+    if (ready) return;
+    await delay(100);
+  }
+  throw new Error('Timed out waiting for cut preview or commit');
+}
+
 let vite;
 let chrome;
 let profileDirectory;
@@ -299,7 +313,7 @@ try {
     await evaluate(client, "document.querySelector('#undo').click(); document.querySelector('[data-tool=cut]').click()");
     await client.command('Input.dispatchMouseEvent', { type: 'mousePressed', ...hairPoint, button: 'left', clickCount: 1 });
     await client.command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: hairPoint.x + 12, y: hairPoint.y, button: 'left', clickCount: 1 });
-    await delay(150);
+    await waitForCutPreview(client);
     if (await evaluate(client, "!document.querySelector('#confirm-sweep').hidden && !document.querySelector('#confirm-sweep').disabled")) {
       if (await evaluate(client, "document.querySelector('#metric-selected').textContent") === '—') throw new Error('Fast cut preview has no selected strand');
       await evaluate(client, "document.querySelector('#confirm-sweep').click()");
@@ -817,7 +831,7 @@ try {
   const tail = { x: centerX + 0.05 * focalPixels / 1.30, y: longStage.top + longStage.height / 2 + (cameraY - (0.25 - 1.8)) * focalPixels / 1.30 };
   await client.command('Input.dispatchMouseEvent', { type: 'mousePressed', ...tail, button: 'left', clickCount: 1 });
   await client.command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tail.x + 12, y: tail.y, button: 'left', clickCount: 1 });
-  await delay(150);
+  await waitForCutPreview(client);
   if (await evaluate(client, "!document.querySelector('#confirm-sweep').hidden && !document.querySelector('#confirm-sweep').disabled")) {
     if (await evaluate(client, "document.querySelector('#metric-selected').textContent") !== 'C') throw new Error('Long-tail cut preview selected the wrong strand');
     await evaluate(client, "document.querySelector('#confirm-sweep').click()");
