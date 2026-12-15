@@ -17,6 +17,7 @@ h1 { margin: 0; font-size: clamp(1.35rem, 5.2vw, 2.35rem); letter-spacing: -.04e
 #overlay div { min-width: 0; }
 #overlay dt { color: #aa9caf; font-size: .5rem; text-transform: uppercase; letter-spacing: .04em; }
 #overlay dd { margin: 2px 0 0; overflow: hidden; color: #f8edf8; font: 600 .59rem ui-monospace, SFMono-Regular, Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
+#stage[data-cut-preview] #overlay, #stage[data-cut-preview] #offline-status:is([data-state="ready"], [data-state="preparing"]) { visibility: hidden; }
 .tools, .controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; flex: none; }
 .clipper-setting { display: grid; grid-template-columns: max-content 1fr max-content; align-items: center; gap: 8px; margin: 0 4px; color: #d5cadc; font-size: .72rem; min-height: 44px; flex: none; }
 .clipper-setting input { width: 100%; accent-color: #ff9cba; grid-column: 2; grid-row: 1; }

@@ -35,6 +35,7 @@ function startApp(): void {
   const stage = document.querySelector<HTMLElement>('#stage');
   const status = document.querySelector<HTMLElement>('#status');
   if (!stage || !status) throw new Error('Required UI is missing');
+  const gameStage: HTMLElement = stage;
   const appStatus: HTMLElement = status;
   // Do not let a new interaction replace a saved hairstyle before the initial
   // asynchronous IndexedDB read has completed.
@@ -47,6 +48,12 @@ function startApp(): void {
   let manualLoadInProgress = false;
   let graphicsState: 'ready' | 'lost' | 'restoring' = 'ready';
   let graphicsGeneration = 0;
+  let pendingSweepReady = false;
+  let sweepPreviewRevision = 0;
+  let shownSweepPreview: { gesture: SweepGesture; key: string; editor: HairEditor; revision: number } | undefined;
+  // Initialised before WebGL setup can return early; storage listeners remain
+  // active even if the renderer cannot be constructed.
+  let pendingSweep: PendingSweep | undefined;
   const initialControls = [...document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('button, input, select')]
     .map((control) => ({ control, disabled: control.disabled }));
   function syncControls(): void {
@@ -56,6 +63,7 @@ function startApp(): void {
       const safeDuringLoss = control.id === 'save' || control.id === 'cancel-recovery' || (backupAvailable && (control.id === 'backup-conflict' || Boolean(control.closest('#backup-dialog'))));
       const selectedRecovery = Boolean(document.querySelector<HTMLInputElement>('input[name="recovery-source"]:checked'));
       control.disabled = disabled || !storageInitialized || (graphicsState !== 'ready' && !safeDuringLoss) ||
+        (control.id === 'confirm-sweep' && !pendingSweepReady) ||
         (control.id === 'prepare-conflict-backup' && backupPreparing) ||
         (control.id === 'open-recovery' && manualLoadInProgress) ||
         (recoveryActive && !control.closest('#recovery-dialog')) ||
@@ -100,6 +108,7 @@ function startApp(): void {
   const initialStorageRead = new Promise<void>((resolve) => { finishInitialStorageRead = resolve; });
   const saveQueue = new SaveQueue();
   function protectLegacyConflict(): void {
+    if (pendingSweep) cancelActiveGesture();
     storageProtected = true;
     emptyReadRecoveryEligible = false;
     storageConflict = true;
@@ -143,7 +152,10 @@ function startApp(): void {
     return result.then((saved) => {
       if (revision === saveQueue.revision) hasUnsavedChanges = !saved;
       if (!saved && storageProtected && storageConflict) showStorageWarning('無法確認舊版存檔與目前存檔是否一致，已暫停儲存以保護資料。');
-      else if (!saved) showStorageWarning(storageConflict ? '另一個分頁已更新存檔；目前操作未儲存，讀取存檔會取代目前操作。' : '儲存失敗，現有操作可能未保存。');
+      else if (!saved) {
+        if (storageConflict && pendingSweep) cancelActiveGesture();
+        showStorageWarning(storageConflict ? '另一個分頁已更新存檔；目前操作未儲存，讀取存檔會取代目前操作。' : '儲存失敗，現有操作可能未保存。');
+      }
       else if (!storageProtected) clearStorageWarning();
       return saved;
     });
@@ -298,6 +310,7 @@ function startApp(): void {
         return;
       }
       if (renderer.getContext().isContextLost()) return;
+      recordSuccessfulSweepRender();
       renderMeasurements.add(performance.now() - startedAt);
       if (metrics.render) metrics.render.textContent = renderMeasurements.p95 === undefined ? '—' : `${renderMeasurements.p95.toFixed(2)} ms`;
       if (graphicsState === 'restoring') {
@@ -374,7 +387,10 @@ function startApp(): void {
   const cutMarkerGeometry = new RingGeometry(0.012, 0.016, 20);
   const cutMarkerMaterial = new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide, depthTest: false });
   const cutMarkers: Mesh[] = [];
-  function hideCutMarkers(): void { for (const marker of cutMarkers) marker.visible = false; }
+  function hideCutMarkers(): void {
+    for (const marker of cutMarkers) marker.visible = false;
+    gameStage.removeAttribute('data-cut-preview');
+  }
 
   function createRibbonGeometry(fullSamples: ReturnType<typeof fullHairSamples>, length: number): BufferGeometry {
     const data = buildVisibleRibbon(fullSamples, length, guideRibbonWidthMeters, headCollider);
@@ -590,7 +606,7 @@ function startApp(): void {
   }
 
   type SweepGesture = { x: number; y: number; startX: number; startY: number; hasDragged: boolean; hit?: HairHit; cuts: Map<string, number>;
-    clippedIds: Set<string>; cutState?: HairState; cutPreviews: Map<string, HairHit> };
+    clippedIds: Set<string>; cutState?: HairState; cutPreviews: Map<string, HairHit>; sourceEditor: HairEditor; sourceRevision: number };
 
   function updateCutPreview(gesture: SweepGesture, strandId: string, requested = gesture.cuts.get(strandId)): void {
     gesture.cutPreviews.delete(strandId);
@@ -613,6 +629,17 @@ function startApp(): void {
   }
 
   function showCutPreviews(gesture: SweepGesture): void {
+    // Preserve a valid frame for motion that does not change the preview.
+    // Every semantic A → B → A transition invalidates older frame callbacks.
+    const semantic = JSON.stringify([tool, tool === 'clip' ? clipperGuardLength() : null,
+      [...gesture.cutPreviews.values()].sort((a, b) => a.id.localeCompare(b.id))
+        .map(({ id, s, point }) => [id, s, point.x, point.y, point.z])]);
+    if (!shownSweepPreview || shownSweepPreview.gesture !== gesture || shownSweepPreview.key !== semantic ||
+        shownSweepPreview.editor !== editor || shownSweepPreview.revision !== saveQueue.revision) {
+      sweepPreviewRevision += 1;
+      paintedSweep = undefined;
+      shownSweepPreview = { gesture, key: semantic, editor, revision: saveQueue.revision };
+    }
     hideCutMarkers();
     const previews = [...gesture.cutPreviews.values()];
     for (let index = 0; index < previews.length; index += 1) {
@@ -627,6 +654,7 @@ function startApp(): void {
       marker.quaternion.copy(camera.quaternion);
       marker.visible = true;
     }
+    if (previews.length) gameStage.setAttribute('data-cut-preview', '');
     const selected = previews.at(-1);
     selectedId = selected?.id;
     selectedS = selected?.s;
@@ -708,10 +736,156 @@ function startApp(): void {
     requestRender();
   }
   let pointer: (SweepGesture & { pointerId: number; tool: Tool; combStart?: { x: number; y: number } }) | undefined;
+  type CuttingTool = 'cut' | 'clip';
+  type PendingSweep = { gesture: SweepGesture; mode: CuttingTool; guard: number; key: string; editor: HairEditor; revision: number };
+  let paintedSweep: { gesture: SweepGesture; key: string; editor: HairEditor; revision: number } | undefined;
+  const confirmSweep = document.querySelector<HTMLButtonElement>('#confirm-sweep');
+  const cancelSweep = document.querySelector<HTMLButtonElement>('#cancel-sweep');
+  const undoButton = document.querySelector<HTMLButtonElement>('#undo');
+  const redoButton = document.querySelector<HTMLButtonElement>('#redo');
+
+  // Compute exactly the effective changes that cutManyAt/clipManyAt can make.
+  // A target with no drawable marker must never be silently committed.
+  function effectiveSweep(gesture: SweepGesture, mode: CuttingTool, guard: number): { strandId: string; s: number }[] {
+    if (mode === 'clip' && (!Number.isFinite(guard) || guard <= 0)) return [];
+    const state = gesture.cutState ?? editor.exportState();
+    const candidates = mode === 'cut' ? gesture.cuts : new Map([...gesture.clippedIds].map((id) => [id, guard]));
+    const targets: { strandId: string; s: number }[] = [];
+    for (const strand of state.strands) {
+      const requested = candidates.get(strand.id);
+      if (requested === undefined || !Number.isFinite(requested)) continue;
+      const s = cutLengthAt(strand.length, requested);
+      if (s < strand.length && assessActionIntent(state, { type: 'cut', strandId: strand.id, atS: s }).decision === 'Allowed') {
+        targets.push({ strandId: strand.id, s });
+      }
+    }
+    return targets.sort((a, b) => a.strandId.localeCompare(b.strandId));
+  }
+  function sweepKey(mode: CuttingTool, guard: number, targets: readonly { strandId: string; s: number }[]): string {
+    return JSON.stringify([mode, mode === 'clip' ? guard : null, targets.map(({ strandId, s }) => [strandId, s])]);
+  }
+  function previewMatches(gesture: SweepGesture, targets: readonly { strandId: string; s: number }[]): boolean {
+    if (gesture.cutPreviews.size !== targets.length || !targets.every(({ strandId, s }) => gesture.cutPreviews.get(strandId)?.s === s)) return false;
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    camera.updateMatrixWorld();
+    const offline = document.querySelector<HTMLElement>('#offline-status');
+    const warningVisible = offline && !offline.hidden && !['ready', 'preparing'].includes(offline.dataset.state ?? '') &&
+      getComputedStyle(offline).visibility !== 'hidden';
+    const warning = warningVisible ? offline.getBoundingClientRect() : undefined;
+    for (const { strandId } of targets) {
+      const point = gesture.cutPreviews.get(strandId)!.point;
+      const projected = point.clone().project(camera);
+      const depth = -point.clone().applyMatrix4(camera.matrixWorldInverse).z;
+      if (!Number.isFinite(depth) || depth <= 0 || !Number.isFinite(projected.x) || !Number.isFinite(projected.y) || projected.z < -1 || projected.z > 1) return false;
+      const x = rect.left + (projected.x + 1) * rect.width / 2;
+      const y = rect.top + (1 - projected.y) * rect.height / 2;
+      const radius = 0.016 * rect.height / (2 * Math.tan(MathUtils.degToRad(camera.fov) / 2) * depth);
+      if (!Number.isFinite(radius) || x - radius < Math.max(0, rect.left) || x + radius > Math.min(innerWidth, rect.right) ||
+          y - radius < Math.max(0, rect.top) || y + radius > Math.min(innerHeight, rect.bottom)) return false;
+      if (warning && x + radius > warning.left && x - radius < warning.right && y + radius > warning.top && y - radius < warning.bottom) return false;
+    }
+    return true;
+  }
+  function setSweepControls(show: boolean): void {
+    if (confirmSweep) confirmSweep.hidden = !show;
+    if (cancelSweep) cancelSweep.hidden = !show;
+    if (undoButton) undoButton.hidden = show;
+    if (redoButton) redoButton.hidden = show;
+    syncControls();
+  }
+  function clearPendingSweep(): void {
+    pendingSweep = undefined;
+    pendingSweepReady = false;
+    paintedSweep = undefined;
+    setSweepControls(false);
+  }
+  function recordSuccessfulSweepRender(): void {
+    if (document.hidden) return;
+    const gesture = pendingSweep?.gesture ?? pointer;
+    const mode = pendingSweep?.mode ?? pointer?.tool;
+    if (!gesture || (mode !== 'cut' && mode !== 'clip') || !gesture.hasDragged) return;
+    if (gesture.sourceEditor !== editor || gesture.sourceRevision !== saveQueue.revision) return;
+    const guard = pendingSweep?.guard ?? clipperGuardLength();
+    const targets = effectiveSweep(gesture, mode, guard);
+    const key = sweepKey(mode, guard, targets);
+    if (!targets.length || !previewMatches(gesture, targets)) return;
+    const renderedEditor = editor, revision = saveQueue.revision, generation = graphicsGeneration, pending = pendingSweep, previewRevision = sweepPreviewRevision;
+    // A completed draw is not a presentation guarantee. Wait until a further
+    // visible animation frame gives the browser a chance to present it.
+    requestAnimationFrame(() => {
+      if (document.hidden || !graphicsAvailable() || graphicsGeneration !== generation || editor !== renderedEditor || saveQueue.revision !== revision || sweepPreviewRevision !== previewRevision) return;
+      if (pending ? pendingSweep !== pending : pointer !== gesture || Boolean(pendingSweep)) return;
+      const currentGuard = mode === 'clip' ? clipperGuardLength() : guard;
+      const currentTargets = effectiveSweep(gesture, mode, currentGuard);
+      if (sweepKey(mode, currentGuard, currentTargets) !== key || !previewMatches(gesture, currentTargets)) return;
+      if (pending) {
+        if (pending.key !== key || pending.editor !== editor || pending.revision !== revision) return;
+        pendingSweepReady = true;
+        syncControls();
+      } else paintedSweep = { gesture, key, editor: renderedEditor, revision };
+    });
+  }
+
+  function commitSweep(gesture: SweepGesture, mode: CuttingTool, guard: number): void {
+    if (mode === 'cut') {
+      const targets = [...gesture.cuts].map(([strandId, arcLengthMeters]) => ({ strandId, arcLengthMeters }));
+      const blocked = targets.map((target) => assessActionIntent(editor.exportState(), { type: 'cut', strandId: target.strandId, atS: target.arcLengthMeters }))
+        .find((assessment) => assessment.decision !== 'Allowed');
+      const results = applyEdit((candidate) => candidate.cutManyAt(targets), (edits) => edits.length > 0);
+      if (results === undefined) return;
+      if (results.length > 0) persistState();
+      redraw();
+      appStatus.textContent = results.length > 0
+        ? `一次剪短 ${results.map((result) => result.strandId).join('、')} 共 ${results.length} 束${blocked ? '；部分髮束未剪：' + blocked.message : ''}`
+        : blocked?.message ?? '剪刀未切到可移除的髮尾';
+      return;
+    }
+    const targetIds = [...gesture.clippedIds];
+    const blocked = targetIds.map((strandId) => assessActionIntent(editor.exportState(), { type: 'cut', strandId, atS: guard }))
+      .find((assessment) => assessment.decision !== 'Allowed');
+    const results = applyEdit((candidate) => candidate.clipManyAt(targetIds, guard), (edits) => edits.length > 0);
+    if (results === undefined) return;
+    if (results.length > 0) persistState();
+    redraw();
+    appStatus.textContent = results.length > 0
+      ? `電剪修短 ${results.map((result) => result.strandId).join('、')} 至 ${Math.round(guard * 100)} cm${blocked ? '；部分髮束未剪：' + blocked.message : ''}`
+      : blocked?.message ?? '命中髮束已短於設定留髮長度';
+  }
+
+  function finishSweep(gesture: SweepGesture, mode: CuttingTool): void {
+    if (gesture.sourceEditor !== editor || gesture.sourceRevision !== saveQueue.revision || manualLoadInProgress) {
+      appStatus.textContent = '髮型正在變更，已取消剪髮';
+      return;
+    }
+    const guard = clipperGuardLength();
+    const targets = effectiveSweep(gesture, mode, guard);
+    if (!targets.length) { commitSweep(gesture, mode, guard); return; }
+    const key = sweepKey(mode, guard, targets);
+    // Only a successful render of the exact current targets can fast-commit.
+    const alreadyPainted = paintedSweep?.gesture === gesture && paintedSweep.key === key && paintedSweep.editor === editor && paintedSweep.revision === saveQueue.revision;
+    gesture.cutPreviews.clear();
+    for (const { strandId, s } of targets) updateCutPreview(gesture, strandId, s);
+    if (!previewMatches(gesture, targets)) {
+      appStatus.textContent = '切口不在可見畫面，請縮小畫面或調整角度後再試';
+      requestRender();
+      return;
+    }
+    if (alreadyPainted && !document.hidden) { commitSweep(gesture, mode, guard); return; }
+    pendingSweep = { gesture, mode, guard, key, editor, revision: saveQueue.revision };
+    pendingSweepReady = false;
+    setSweepControls(true);
+    showCutPreviews(gesture);
+    appStatus.textContent = '請檢查切口，然後確認或取消剪髮';
+  }
   const activePointers = new Map<number, { x: number; y: number }>();
   let lastPinchDistance: number | undefined;
   let lastPinchCenter: PanPosition | undefined;
   function cancelActiveGesture(): void {
+    if (pendingSweep) clearPendingSweep();
+    paintedSweep = undefined;
+    shownSweepPreview = undefined;
+    sweepPreviewRevision += 1;
     pointer = undefined;
     activePointers.clear();
     lastPinchDistance = undefined;
@@ -895,6 +1069,7 @@ function startApp(): void {
   }
   renderer.domElement.addEventListener('pointerdown', (event) => {
     if (!storageInitialized || !graphicsAvailable()) return;
+    if (pendingSweep) { cancelActiveGesture(); return; }
     if (tool !== 'rotate' && editingLocked) return;
     activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (activePointers.size > 1 && tool !== 'rotate') {
@@ -918,7 +1093,7 @@ function startApp(): void {
     const hit = hitHair(event.clientX, event.clientY);
     const cuts = new Map<string, number>();
     const clippedIds = new Set<string>();
-    pointer = { pointerId: event.pointerId, tool, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, hasDragged: false, hit, cuts, clippedIds, cutState: tool === 'cut' || tool === 'clip' ? editor.exportState() : undefined, cutPreviews: new Map(), combStart: { x: event.clientX, y: event.clientY } };
+    pointer = { pointerId: event.pointerId, tool, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, hasDragged: false, hit, cuts, clippedIds, cutState: tool === 'cut' || tool === 'clip' ? editor.exportState() : undefined, cutPreviews: new Map(), sourceEditor: editor, sourceRevision: saveQueue.revision, combStart: { x: event.clientX, y: event.clientY } };
     renderer.domElement.setPointerCapture(event.pointerId);
     lastPinchDistance = pinchDistance();
     lastPinchCenter = pinchCenter();
@@ -1050,31 +1225,8 @@ function startApp(): void {
       commitTap(tool, gesture.hit);
       return;
     }
-    if (tool === 'cut' && gesture.hasDragged && gesture.cuts.size > 0) {
-      const targets = [...gesture.cuts].map(([strandId, arcLengthMeters]) => ({ strandId, arcLengthMeters }));
-      const blocked = targets.map((target) => assessActionIntent(editor.exportState(), { type: 'cut', strandId: target.strandId, atS: target.arcLengthMeters }))
-        .find((assessment) => assessment.decision !== 'Allowed');
-      const results = applyEdit((candidate) => candidate.cutManyAt(targets), (edits) => edits.length > 0);
-      if (results === undefined) return;
-      if (results.length > 0) persistState();
-      redraw();
-      appStatus.textContent = results.length > 0
-        ? `一次剪短 ${results.map((result) => result.strandId).join('、')} 共 ${results.length} 束${blocked ? '；部分髮束未剪：' + blocked.message : ''}`
-        : blocked?.message ?? '剪刀未切到可移除的髮尾';
-    }
-    if (tool === 'clip' && gesture.hasDragged && gesture.clippedIds.size > 0) {
-      const guard = clipperGuardLength();
-      const targetIds = [...gesture.clippedIds];
-      const blocked = targetIds.map((strandId) => assessActionIntent(editor.exportState(), { type: 'cut', strandId, atS: guard }))
-        .find((assessment) => assessment.decision !== 'Allowed');
-      const results = applyEdit((candidate) => candidate.clipManyAt(targetIds, guard), (edits) => edits.length > 0);
-      if (results === undefined) return;
-      if (results.length > 0) persistState();
-      redraw();
-      appStatus.textContent = results.length > 0
-        ? `電剪修短 ${results.map((result) => result.strandId).join('、')} 至 ${Math.round(guard * 100)} cm${blocked ? '；部分髮束未剪：' + blocked.message : ''}`
-        : blocked?.message ?? '命中髮束已短於設定留髮長度';
-    }
+    if (tool === 'cut' && gesture.hasDragged && gesture.cuts.size > 0) { finishSweep(gesture, 'cut'); return; }
+    if (tool === 'clip' && gesture.hasDragged && gesture.clippedIds.size > 0) { finishSweep(gesture, 'clip'); return; }
     if (tool === 'curl' && gesture.hit && gesture.hasDragged) {
       const strand = editor.exportState().strands.find((item) => item.id === gesture.hit?.id);
       if (!strand) return;
@@ -1118,8 +1270,32 @@ function startApp(): void {
   renderer.domElement.addEventListener('pointerup', (event) => finishGesture(event));
   renderer.domElement.addEventListener('pointercancel', (event) => finishGesture(event, true));
   renderer.domElement.addEventListener('lostpointercapture', (event) => finishGesture(event, true));
-  renderer.domElement.addEventListener('pointerleave', () => { if (!pointer) showCursor(undefined); });
-  renderer.domElement.addEventListener('pointermove', (event) => { if (graphicsAvailable() && !pointer && tool !== 'rotate') showCursor(hitHair(event.clientX, event.clientY)); });
+  renderer.domElement.addEventListener('pointerleave', () => { if (!pointer && !pendingSweep) showCursor(undefined); });
+  renderer.domElement.addEventListener('pointermove', (event) => { if (graphicsAvailable() && !pointer && !pendingSweep && tool !== 'rotate') showCursor(hitHair(event.clientX, event.clientY)); });
+  cancelSweep?.addEventListener('click', () => {
+    cancelActiveGesture();
+    appStatus.textContent = '已取消剪髮；原髮型保留';
+  });
+  confirmSweep?.addEventListener('click', () => {
+    const pending = pendingSweep;
+    if (!pending || !pendingSweepReady || document.hidden || !graphicsAvailable() || editingLocked || tool !== pending.mode) return;
+    const targets = effectiveSweep(pending.gesture, pending.mode, pending.guard);
+    const valid = editor === pending.editor && saveQueue.revision === pending.revision &&
+      (pending.mode !== 'clip' || clipperGuardLength() === pending.guard) &&
+      sweepKey(pending.mode, pending.guard, targets) === pending.key && previewMatches(pending.gesture, targets);
+    if (!valid) {
+      cancelActiveGesture();
+      appStatus.textContent = '髮型或設定已改變，已取消剪髮';
+      return;
+    }
+    clearPendingSweep();
+    hideCutMarkers();
+    selectedId = undefined;
+    selectedS = undefined;
+    previewCutS = undefined;
+    updateOverlay();
+    commitSweep(pending.gesture, pending.mode, pending.guard);
+  });
 
   const backupDialog = document.querySelector<HTMLDialogElement>('#backup-dialog');
   const prepareBackup = document.querySelector<HTMLButtonElement>('#prepare-conflict-backup');
@@ -1321,6 +1497,7 @@ function startApp(): void {
   // Do not accept an editing button click in that brief window either.
   document.addEventListener('click', (event) => {
     const control = event.target instanceof Element ? event.target.closest('button, input, select') : null;
+    if (pendingSweep && control && control.id !== 'confirm-sweep' && control.id !== 'cancel-sweep') cancelActiveGesture();
     if (recoveryActive) {
       if (control && !control.closest('#recovery-dialog')) { event.preventDefault(); event.stopImmediatePropagation(); }
       return;
@@ -1371,6 +1548,7 @@ function startApp(): void {
   const clipperLengthValue = document.querySelector<HTMLOutputElement>('#clipper-length-value');
   clipperLength?.addEventListener('input', () => {
     if (clipperLengthValue) clipperLengthValue.value = `${clipperLength.value} cm`;
+    if (pendingSweep) cancelActiveGesture();
     if (tool === 'clip' && pointer?.tool === 'clip' && pointer.hasDragged) showClipPreviews(pointer);
   });
   document.querySelector<HTMLButtonElement>('#undo')?.addEventListener('click', () => {
@@ -1394,6 +1572,7 @@ function startApp(): void {
   document.querySelector<HTMLButtonElement>('#load')?.addEventListener('click', () => {
     // A second read must not race a failed first read's protection state.
     if (manualLoadInProgress) return;
+    cancelActiveGesture();
     manualLoadInProgress = true;
     syncControls();
     const loadGraphicsGeneration = graphicsGeneration;
@@ -1459,6 +1638,7 @@ function startApp(): void {
         redraw();
         appStatus.textContent = '已讀取本機儲存與操作歷史';
       } finally {
+        if (pendingSweep) cancelActiveGesture();
         manualLoadInProgress = false;
         syncControls();
       }
@@ -1484,6 +1664,9 @@ function startApp(): void {
   });
 
   new ResizeObserver(() => {
+    if (pendingSweep) { pendingSweepReady = false; syncControls(); }
+    paintedSweep = undefined;
+    sweepPreviewRevision += 1;
     const { clientWidth, clientHeight } = stage;
     camera.aspect = clientWidth / clientHeight;
     camera.updateProjectionMatrix();

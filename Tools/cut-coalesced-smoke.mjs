@@ -166,6 +166,13 @@ try {
   }
   const current=async()=>JSON.parse(await evaluate(client,getHistory));
   const original=JSON.parse(fixture);
+  async function confirmCIfPending(label) {
+    await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').length<.3 || (!document.querySelector('#confirm-sweep').hidden && !document.querySelector('#confirm-sweep').disabled))`,label+' preview or commit');
+    if(await evaluate(client,"!document.querySelector('#confirm-sweep').hidden")) {
+      if(await evaluate(client,getHistory)!==fixture || (await metric()).id!=='C' || (await metric()).cut==='—')throw Error(label+' staged the wrong target or changed history');
+      await evaluate(client,"document.querySelector('#confirm-sweep').click()");
+    }
+  }
   const leftHigh=await screen([-.14,.20,.3]),rightHigh=await screen([.13,.20,.3]);
   const leftLow=await screen([-.14,.05,.3]),rightLow=await screen([.13,.05,.3]);
   const middleC=await screen([-.08,.05,.3]);
@@ -187,6 +194,7 @@ try {
   const cutS=parseFloat(pending.cut)/100, marker=await screen([-.08,.11-cutS,.3]);
   if((await ringPixels([marker]))[0]<8)throw Error('Coalesced cut marker did not render at its pending position');
   await release(rightHigh);
+  await confirmCIfPending('coalesced C');
   await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').length<.3)`,'coalesced C cut');
   const edited=await current();
   if(Math.abs(edited.current.strands.find(s=>s.id==='C').length-cutS)>.000501)throw Error('Preview differs from committed cut');
@@ -204,6 +212,7 @@ try {
   await seedAgain();await move(leftHigh);await press(leftHigh);await batch([middleC,leftHigh]);
   if((await metric()).id!=='C')throw Error('Loop returning to start lost its intermediate target');
   await release(leftHigh);
+  await confirmCIfPending('loop cut');
   await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').length<.3)`,'loop cut');
   if(JSON.stringify((await current()).current.strands.filter(s=>s.id!=='C'))!==JSON.stringify(original.current.strands.filter(s=>s.id!=='C')))throw Error('Loop changed another strand');
 
@@ -214,6 +223,7 @@ try {
   await batch([intermediate],'present',middleC);
   if((await metric()).id!=='C')throw Error('Coalesced list dropped the distinct outer event endpoint');
   await release(middleC);
+  await confirmCIfPending('distinct event endpoint');
   await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').length<.3)`,'distinct event endpoint cut');
   if(JSON.stringify((await current()).current.strands.filter(s=>s.id!=='C'))!==JSON.stringify(original.current.strands.filter(s=>s.id!=='C')))throw Error('Outer endpoint changed another strand');
 
@@ -244,6 +254,7 @@ try {
     else await batch([turn.q,turn.r,turn.end]);
     if((await metric()).id!=='C')throw Error((separate?'Separate':'Merged')+' pre-threshold turn missed C');
     await release(turn.end);
+    await confirmCIfPending('threshold-edge cut');
     await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').length<.3)`,'threshold-edge cut');
     if(JSON.stringify((await current()).current.strands.filter(s=>s.id!=='C'))!==JSON.stringify(original.current.strands.filter(s=>s.id!=='C')))throw Error('Threshold-edge path changed another strand');
   }
@@ -255,6 +266,7 @@ try {
     await seedAgain();await move(leftLow);await press(leftLow);await batch([fallbackEnd],availability);
     if((await metric()).id!=='C')throw Error(availability+' coalesced data did not fall back to the endpoint');
     await release(fallbackEnd);
+    await confirmCIfPending(availability+' fallback');
     await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').length<.3)`,availability+' fallback cut');
     if(JSON.stringify((await current()).current.strands.filter(s=>s.id!=='C'))!==JSON.stringify(original.current.strands.filter(s=>s.id!=='C')))throw Error(availability+' fallback changed another strand');
   }
