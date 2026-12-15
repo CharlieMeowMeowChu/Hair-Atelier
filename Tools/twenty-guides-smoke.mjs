@@ -178,6 +178,11 @@ try {
   await client.command('Input.dispatchMouseEvent',{type:'mousePressed',...cutPoint,button:'left',clickCount:1});
   await client.command('Input.dispatchMouseEvent',{type:'mouseMoved',x:cutPoint.x+12,y:cutPoint.y,button:'left',buttons:1});
   await client.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:cutPoint.x+12,y:cutPoint.y,button:'left',clickCount:1});
+  await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').length<.4 || (!document.querySelector('#confirm-sweep').hidden && !document.querySelector('#confirm-sweep').disabled))`,'cut preview or commit');
+  if(await evaluate(client,"!document.querySelector('#confirm-sweep').hidden")) {
+    if(JSON.stringify(await read())!==JSON.stringify(curled) || await evaluate(client,"document.querySelector('#metric-selected').textContent")!=='C') throw new Error('20-guide cut staged wrong target or changed history');
+    await evaluate(client,"document.querySelector('#confirm-sweep').click()");
+  }
   const cut = await waitSaved(h=>targetOf(h).length<0.4,'cut');
   checkPreserved(cut,'Cut');
   if (JSON.stringify(targetOf(cut).curls)!==JSON.stringify(targetOf(curled).curls)) throw new Error('Cut changed curl parameters');

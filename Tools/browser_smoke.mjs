@@ -299,6 +299,11 @@ try {
     await evaluate(client, "document.querySelector('#undo').click(); document.querySelector('[data-tool=cut]').click()");
     await client.command('Input.dispatchMouseEvent', { type: 'mousePressed', ...hairPoint, button: 'left', clickCount: 1 });
     await client.command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: hairPoint.x + 12, y: hairPoint.y, button: 'left', clickCount: 1 });
+    await delay(150);
+    if (await evaluate(client, "!document.querySelector('#confirm-sweep').hidden && !document.querySelector('#confirm-sweep').disabled")) {
+      if (await evaluate(client, "document.querySelector('#metric-selected').textContent") === '—') throw new Error('Fast cut preview has no selected strand');
+      await evaluate(client, "document.querySelector('#confirm-sweep').click()");
+    }
     const cutAfterFlick = await evaluate(client, "document.querySelector('#status').textContent");
     parsed.cutReleaseSweepValid = cutAfterFlick.includes('一次剪短');
     await evaluate(client, "document.querySelector('#undo').click(); document.querySelector('[data-tool=cut]').click()");
@@ -812,6 +817,11 @@ try {
   const tail = { x: centerX + 0.05 * focalPixels / 1.30, y: longStage.top + longStage.height / 2 + (cameraY - (0.25 - 1.8)) * focalPixels / 1.30 };
   await client.command('Input.dispatchMouseEvent', { type: 'mousePressed', ...tail, button: 'left', clickCount: 1 });
   await client.command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tail.x + 12, y: tail.y, button: 'left', clickCount: 1 });
+  await delay(150);
+  if (await evaluate(client, "!document.querySelector('#confirm-sweep').hidden && !document.querySelector('#confirm-sweep').disabled")) {
+    if (await evaluate(client, "document.querySelector('#metric-selected').textContent") !== 'C') throw new Error('Long-tail cut preview selected the wrong strand');
+    await evaluate(client, "document.querySelector('#confirm-sweep').click()");
+  }
   parsed.longTailPanCutValid = await evaluate(client, "document.querySelector('#status').textContent.includes('一次剪短') && document.querySelector('#status').textContent.includes('C')");
   await evaluate(client, "document.querySelector('#undo').click()");
   parsed.longTailPanCutValid &&= await evaluate(client, "document.querySelector('#status').textContent.includes('C：200 cm')");

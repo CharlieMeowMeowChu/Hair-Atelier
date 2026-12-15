@@ -162,6 +162,13 @@ try {
     if(await evaluate(client,getHistory)!==fixture)throw Error(label+' unexpectedly changed saved history');
   }
   async function assertOnlyC(label) {
+    // Some fast releases now retain a preview for explicit confirmation. Keep
+    // checking the intended target and unchanged saved history before accepting.
+    await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').length===.06 || (!document.querySelector('#confirm-sweep').hidden && !document.querySelector('#confirm-sweep').disabled))`,label+' preview or commit');
+    if(await evaluate(client,"!document.querySelector('#confirm-sweep').hidden")) {
+      if(await evaluate(client,getHistory)!==fixture || (await metric()).id!=='C')throw Error(label+' staged the wrong target or changed history');
+      await evaluate(client,"document.querySelector('#confirm-sweep').click()");
+    }
     await waitUntil(client,`${getHistory}.then(raw=>JSON.parse(raw).current.strands.find(s=>s.id==='C').length===.06)`,label);
     const edited=await current();
     if(JSON.stringify(edited.current.strands.filter(s=>s.id!=='C'))!==JSON.stringify(original.current.strands.filter(s=>s.id!=='C')))throw Error(label+' changed another strand');

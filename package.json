@@ -24,6 +24,7 @@
     "check:cut-coalesced": "node Tools/cut-coalesced-smoke.mjs",
     "check:clip-coalesced": "node Tools/clip-coalesced-smoke.mjs",
     "check:clip-preview": "node Tools/clip-preview-target-smoke.mjs",
+    "check:release-confirmation": "node Tools/release-confirmation-smoke.mjs",
     "check:zero-root": "node Tools/zero-root-growth-smoke.mjs",
     "check:grow-target": "node Tools/grow-target-preview-smoke.mjs",
     "check:grow-coalesced": "node Tools/coalesced-grow-tap-smoke.mjs",
