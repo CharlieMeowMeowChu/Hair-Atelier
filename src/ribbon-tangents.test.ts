@@ -68,6 +68,35 @@ describe('ribbon tangent lookup', () => {
     matchesReference(points);
   });
 
+  it('matches the linear reference for circular clusters across padded blocks', () => {
+    // 1,031 points use 33 blocks: the index tree pads to 64 blocks. Both
+    // circles straddle the strict 1e-10 diameter boundary.
+    for (const radius of [4.9e-11, 5e-11, 5.1e-11]) {
+      const points: Vec3[] = Array.from({ length: 1031 }, (_, i) => {
+        const angle = (i % 36) * 2 * Math.PI / 36;
+        return [radius * Math.cos(angle), 0.5, radius * Math.sin(angle)];
+      });
+      matchesReference(points);
+      matchesReference([...points].reverse());
+    }
+  });
+
+  it('falls back to the linear reference around non-finite and overflowing sphere bounds', () => {
+    const radius = 4.9e-11;
+    const cluster: Vec3[] = Array.from({ length: 323 }, (_, i) => {
+      const angle = i * 2 * Math.PI / 31;
+      return [radius * Math.cos(angle), 0.5, radius * Math.sin(angle)];
+    });
+    // Include non-finite values in partial and full blocks, as well as
+    // finite endpoints whose midpoint would overflow.
+    cluster[33] = [NaN, 0.5, 0];
+    cluster[160] = [Infinity, 0.5, 0];
+    cluster[288] = [-Infinity, 0.5, 0];
+    cluster[322] = [1e308, -1e308, Number.MIN_VALUE];
+    matchesReference(cluster);
+    matchesReference([...cluster].reverse());
+  });
+
   it('preserves original handling of non-finite values and large finite coordinates', () => {
     const edge: Vec3[] = [[NaN, 0, 0], [0, Infinity, 0], [0, Infinity, 0], [0, -Infinity, 0], [0, 0, 0], [1e300, -1e300, 0], [1e300, -1e300, 0]];
     matchesReference(edge);
