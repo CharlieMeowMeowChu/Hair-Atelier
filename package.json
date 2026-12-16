@@ -12,7 +12,7 @@
     "test": "vitest run",
     "check:sw": "node --check public/sw.js && node Tools/test_service_worker.mjs",
     "check:pwa": "node Tools/check_pwa.mjs",
-    "check:bundle": "node Tools/check_bundle.mjs",
+    "check:bundle": "node Tools/test_bundle_budget.mjs && node Tools/check_bundle.mjs",
     "check:browser": "node Tools/browser_smoke.mjs",
     "check:compact-viewport": "node Tools/compact-viewport-smoke.mjs",
     "check:twenty-guides": "node Tools/twenty-guides-smoke.mjs",

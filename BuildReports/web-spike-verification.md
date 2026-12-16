@@ -15,7 +15,7 @@
 | 離線準備提示 | PASS | 桌面 Chromium 子路徑正式建置驗證首次下載中、完整快取後顯示備妥、資源校驗失敗與快取被刪除後不顯示備妥；亦驗證損壞更新保留舊版提示、更新等待及新版本啟用。Worker 會重新驗證現用 shell 的資源完整性；不是 Safari 真機驗收。 |
 | 既有離線版本重新註冊失敗 | PASS | 桌面 Chromium 正式建置模擬延遲拒絕和同步錯誤，現用 controller 重新驗證後仍顯示備妥；無回覆或快取被清除時顯示未確認。另停止伺服器、離線重載及核對 IndexedDB 歷史；並非 Safari 真機測試。 |
 | Production build | PASS | `vite build` exit 0；產生 `dist/` |
-| Production bundle 預算 | PASS | `Tools/check_bundle.mjs`：最大 JS bundle ≤600 KB raw／≤150 KB gzip；此為下載量 regression guard，不取代真機 FPS／memory 量測 |
+| Production bundle 預算 | PASS | Three.js 使用靜態獨立模組，所有 JS 檔案合計及每檔均受 ≤600 KiB raw／≤150 KiB gzip 上限約束；Node 24.19.0 的總量為 575,711 B／153,130 B gzip（原單檔 577,097 B／153,592 B gzip）。這是下載量 regression guard，不取代真機 FPS／memory 量測。 |
 | 本機 Web server | PASS | Vite 在 127.0.0.1:5173 回應 HTML、manifest、service worker |
 | 本機 Chromium browser smoke | PASS | 2026-10-30：`npm run check:browser` 以 430×932 headless Chromium、DevTools Protocol 啟動本機 Vite，確認 canvas=1、`Rest arc s` overlay、模擬單指拖動及雙指 pinch 後畫面有變化；820×1180 tablet CSS layout 有單一 canvas、4 欄工具格及 ≥44px touch targets；按儲存後 IndexedDB v2 history 可讀回，重載後會自動讀回；待 Service Worker 接管後斷網重載仍可載入 canvas，且無 app runtime／console error（Vite 的預期 HMR 斷線訊息除外）。並驗證 430×932 直向 phone layout 的文件高度不超出 viewport、七個常用工具及「更多工具」入口存在。此為本機 smoke，不能取代 iPhone／iPad Safari 證據。 |
 | 捲髮拖動目標預覽 | PASS（桌面瀏覽器） | 捲髮開始時命中的髮束會一直保持高亮，拖經其他髮束或空白位置不會改變預覽目標，與放手後實際捲曲的目標一致。隔離 Chromium 測試由 C 拖至 D，確認只有 C 改變、髮根不動，並驗證空白起手不修改、取消、Undo／Redo 與重載；修正前原版會錯誤顯示 D。`npm run check:curl-target` 可重跑；未測 iPhone／iPad Safari。 |

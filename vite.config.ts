@@ -48,5 +48,9 @@ function offlineShell(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [offlineShell()],
-  build: { target: 'es2022' },
+  build: {
+    target: 'es2022',
+    // Keep the renderer in a static, cached module without increasing total JS.
+    rollupOptions: { output: { manualChunks: { three: ['three'] } } },
+  },
 });
