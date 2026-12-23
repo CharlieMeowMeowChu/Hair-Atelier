@@ -9,6 +9,7 @@ import { buildRibbonGeometryData } from '../src/ribbon-geometry';
 import { buildVisibleRibbon } from '../src/visible-ribbon';
 import { sample, solve } from './experimental-local-pose-core';
 import { head } from './experimental-transport-metrics';
+import { tagBridge, type TaggedFace, type TaggedVertex } from './experimental-seam-material';
 
 type Point2 = [number, number];
 const coordinateTolerance = 1e-8; // Probe tolerance, not a product acceptance limit.
@@ -229,9 +230,6 @@ function tryBridge(old: HairCollisionSample[], next: HairCollisionSample[], star
   return { reason: 'no-intersection-detected', spanMm, minHead: minimum, angleDegrees, centerChordMm, centerExcessMm };
 }
 
-type TaggedVertex = { point: Vector3; s: number };
-type TaggedFace = [TaggedVertex, TaggedVertex, TaggedVertex];
-
 function taggedFaces(path: HairCollisionSample[]): TaggedFace[] {
   const geometry = fullGeometry(path), result: TaggedFace[] = [];
   const vertex = (index: number): TaggedVertex => ({
@@ -268,16 +266,6 @@ function untag(input: TaggedFace[]): Triangle[] {
   return input.map((face) => new Triangle(face[0].point, face[1].point, face[2].point));
 }
 
-function taggedBridge(bridge: Triangle[], old: Vector3[], next: Vector3[], start: number, end: number): TaggedFace[] {
-  const tag = (point: Vector3): TaggedVertex => {
-    const oldDistance = Math.min(...old.map((other) => other.distanceTo(point)));
-    const nextDistance = Math.min(...next.map((other) => other.distanceTo(point)));
-    if (Math.min(oldDistance, nextDistance) > 1e-7) throw new Error('Bridge vertex has no material coordinate');
-    return { point, s: oldDistance < nextDistance ? start : end };
-  };
-  return bridge.map((triangle) => [tag(triangle.a), tag(triangle.b), tag(triangle.c)]);
-}
-
 // Check the complete visible mesh, including non-adjacent old/old, old/new,
 // new/new and bridge faces. Results remain limited by numeric tolerances.
 function selfIntersections(surface: Triangle[]): number {
@@ -305,7 +293,7 @@ function verifyRetainedMesh(old: HairCollisionSample[], next: HairCollisionSampl
   let bridge = bridgeTriangles(oldBoundary, newBoundary);
   const winding = bridge.flatMap((face) => untag(oldFaces).map((other) => sharedWinding(face, other)).filter(Boolean));
   if (winding.every((value) => value === 'same')) bridge = bridge.map((face) => new Triangle(face.a, face.c, face.b));
-  const full = [...oldFaces, ...taggedBridge(bridge, oldBoundary, newBoundary, start, target), ...newFaces];
+  const full = [...oldFaces, ...tagBridge(bridge, oldBoundary, newBoundary, start, target), ...newFaces];
   const crossings = selfIntersections(untag(clipTagged(full, length)));
   const cuts = [start * .53, start + (target - start) * .37, Math.min(length - .001, target + .0043)]
     .filter((cut) => cut > 0 && cut < length);
