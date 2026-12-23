@@ -2,6 +2,71 @@ import { describe, expect, it } from 'vitest';
 import { canonicalState, createDemoHairState, HairEditor, parseEditorHistory, parseHairState, pointAt } from './hair-core';
 
 describe('HairEditor core invariants', () => {
+  it('does not add history or discard redo when the resulting curl is identical', () => {
+    const editor = new HairEditor(createDemoHairState());
+    const curl = { startS: .1, endS: .3, radius: .025, pitch: .08, phase: .3, direction: 1 as const };
+    expect(editor.curlRange('C', curl).changed).toBe(true);
+    const curled = editor.exportState();
+    expect(editor.growBy('A', .05).changed).toBe(true);
+    const grown = editor.exportState();
+    editor.undo();
+    expect(editor.exportState()).toEqual(curled);
+    const history = editor.exportHistory();
+    expect(editor.curlRange('C', curl).changed).toBe(false);
+    expect(editor.exportHistory()).toEqual(history);
+    editor.redo();
+    expect(editor.exportState()).toEqual(grown);
+    const parsed = parseEditorHistory(JSON.stringify(editor.exportHistory()));
+    expect(parsed).toBeDefined();
+    const restored = new HairEditor(parsed!.current, parsed);
+    restored.undo();
+    expect(restored.exportState()).toEqual(curled);
+    const restoredHistory = restored.exportHistory();
+    expect(restored.curlRange('C', curl).changed).toBe(false);
+    expect(restored.exportHistory()).toEqual(restoredHistory);
+    restored.undo();
+    expect(restored.exportState()).toEqual(createDemoHairState());
+  });
+
+  it('still records changed curl frames and genuinely different parameters', () => {
+    const curl = { startS: .1, endS: .3, radius: .025, pitch: .08, phase: .3, direction: 1 as const };
+    const initial = createDemoHairState();
+    const withFrame = { ...initial, strands: initial.strands.map((strand) => strand.id === 'C'
+      ? { ...strand, curls: [{ ...curl, frameRoll: .8, orientationMode: 'phase-v1' as const }] } : strand) };
+    const editor = new HairEditor(withFrame);
+    expect(editor.curlRange('C', curl).changed).toBe(true);
+    expect(editor.exportState().strands.find((strand) => strand.id === 'C')!.curls[0].frameRoll).toBeUndefined();
+    editor.undo();
+    expect(editor.exportState()).toEqual(withFrame);
+    const changedDirection = { ...curl, direction: -1 as const };
+    expect(editor.curlRange('C', changedDirection).changed).toBe(true);
+    expect(editor.exportState().strands.find((strand) => strand.id === 'C')!.curls[0].direction).toBe(-1);
+
+    const intervalEditor = new HairEditor(initial);
+    expect(intervalEditor.curlRange('C', curl).changed).toBe(true);
+    expect(intervalEditor.curlRange('C', { ...curl, endS: .32 }).changed).toBe(true);
+    expect(intervalEditor.exportState().strands.find((strand) => strand.id === 'C')!.curls[0].endS).toBe(.32);
+    intervalEditor.undo();
+    expect(intervalEditor.exportState().strands.find((strand) => strand.id === 'C')!.curls[0].endS).toBe(.3);
+  });
+
+  it('does not collapse signed zero or discard extra stored curl fields as an identical edit', () => {
+    const initial = createDemoHairState();
+    const curl = { startS: .1, endS: .3, radius: .025, pitch: .08, phase: -0, direction: 1 as const };
+    const editor = new HairEditor(initial);
+    expect(editor.curlRange('C', curl).changed).toBe(true);
+    expect(editor.curlRange('C', { ...curl, phase: 0 }).changed).toBe(true);
+    editor.undo();
+    expect(Object.is(editor.exportState().strands.find((strand) => strand.id === 'C')!.curls[0].phase, -0)).toBe(true);
+    const extended = { ...initial, strands: initial.strands.map((strand) => strand.id === 'C'
+      ? { ...strand, curls: [{ ...curl, orientationMode: 'phase-v1' as const, custom: 3 }] } : strand) };
+    const withExtra = new HairEditor(extended);
+    expect(withExtra.curlRange('C', curl).changed).toBe(true);
+    expect(withExtra.exportState()).not.toEqual(extended);
+    withExtra.undo();
+    expect(withExtra.exportState()).toEqual(extended);
+  });
+
   it('cuts only the selected strand', () => {
     const editor = new HairEditor(createDemoHairState());
     const before = editor.exportState();

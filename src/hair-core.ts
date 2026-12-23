@@ -130,6 +130,12 @@ function curlIsValid(value: unknown): value is CurlSegment {
     (curl.frameRoll === undefined || Number.isFinite(curl.frameRoll));
 }
 
+/** Compare the entire stored curl record without hiding signed-zero changes. */
+function sameCurlRecord(left: CurlSegment, right: CurlSegment): boolean {
+  const a = left as unknown as Record<string, unknown>, b = right as unknown as Record<string, unknown>;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => Object.is(a[key], b[key]));
+}
+
 function strandIsValid(value: unknown, requirePhysicalRanges: boolean): value is GuideStrand {
   if (!value || typeof value !== 'object') return false;
   const strand = value as Partial<GuideStrand>;
@@ -662,6 +668,9 @@ export class HairEditor {
     const updated = transportCurlSuffix(strand, draft, limited.endS, references);
     if (!updated) return { changed: false, reason: '無法安全保留原有捲髮後段，原髮型已保留', strandId };
     if (!strandIsValid(updated, true)) return { changed: false, reason: '無法安全套用此捲髮範圍，原髮型已保留', strandId };
+    if (updated.curls.length === strand.curls.length && updated.curls.every((item, index) => sameCurlRecord(item, strand.curls[index]))) {
+      return { changed: false, reason: '呢段已是相同捲髮', strandId };
+    }
     this.saveUndo();
     this.state = replaceStrand(this.state, updated);
     return { changed: true, strandId, oldLength: strand.length, newLength: strand.length };
