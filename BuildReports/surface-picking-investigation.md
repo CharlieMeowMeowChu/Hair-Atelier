@@ -15,3 +15,11 @@ A local, uncommitted prototype attached material coordinates to clipped ribbon v
 **FAIL:** `npm run check:cut-target` reported that a D-strand cut changed from a 9.0 cm preview to 8.0 cm when the pointer swept away. The candidate also changes how a narrow surface hit competes with the wider line tolerance. Therefore the candidate was not retained as production code and the original picker remains unchanged. The scalp-intersection fix and curl length preservation are separate outstanding issues.
 
 Next: reproduce and resolve the surface-to-tolerance transition, explicitly test overlap, head/ear visibility and zero-root depth competition, then measure the sweep hot path and bundle size. Re-run the cut/clip preview and release-confirmation browser checks before proposing a production change. iPhone and iPad testing remains pending.
+
+## Follow-up: touch tolerance and self-overlap
+
+**PASS (diagnostic):** `src/touch-pick-ambiguity.test.ts` captures two competing requirements using Three.js ray intersections. On a straight guide, sorting all tolerance hits by depth can choose a point 10 mm away along the guide even though another candidate is closer to the touch ray. On a folded guide, two *adjacent* segments can be 50 mm apart in depth while the rear segment is closer to the ray. Grouping adjacent segments and always choosing the nearest to the touch therefore cannot preserve front-to-back selection in general. Each candidate also needs head/ear occlusion handling.
+
+**FAIL (candidate):** A local prototype choosing the nearest segment per strand passed the existing desktop Chromium cut-target smoke, but failed the folded-guide counterexample and exceeded the existing gzip budget by 44 bytes. It was not retained in application code. Earlier concurrent Chromium runs timed out during startup under load; the later single-browser cut-target run completed. No device performance or touch acceptance is implied.
+
+Next: design a tolerance policy that handles the competing cases, including self-overlap and cut-edge precision, without exceeding the existing size budget. Keep both ambiguity cases when validating it; do not treat the passing cut-target smoke as proof of correctness.
