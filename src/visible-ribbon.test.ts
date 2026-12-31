@@ -23,6 +23,61 @@ function maxSurfaceDistance(source: RibbonGeometryData, target: RibbonGeometryDa
   return max;
 }
 describe('visible ribbon clipping', () => {
+  it('preserves material coordinates for every displayed vertex, including an interpolated cut edge', () => {
+    const samples = [
+      { s: 0, point: [0.3, 0, 0] as const },
+      { s: 0.1, point: [0.3, 0.1, 0] as const },
+      { s: 0.2, point: [0.3, 0.2, 0] as const },
+    ];
+    // The guide's y coordinate is exactly its material coordinate, so this
+    // checks the independent relationship even for newly clipped vertices.
+    const ordinary = buildVisibleRibbon(samples, 0.15, 0.006, head);
+    expect(ordinary).not.toHaveProperty('materialS');
+    for (const cut of [0.05, 0.1, 0.15, 0.2]) {
+      const geometry = buildVisibleRibbon(samples, cut, 0.006, head, true);
+      const regular = buildVisibleRibbon(samples, cut, 0.006, head);
+      expect(geometry.positions).toEqual(regular.positions);
+      expect(geometry.indices).toEqual(regular.indices);
+      expect(geometry.materialS).toBeInstanceOf(Float64Array);
+      expect(geometry.materialS.length).toBe(geometry.positions.length / 3);
+      expect([...geometry.materialS]).toContain(cut);
+      expect(geometry.indices.length).toBeGreaterThan(0);
+      for (let i = 0; i < geometry.materialS.length; i += 1) {
+        expect(geometry.materialS[i]).toBeCloseTo(geometry.positions[3 * i + 1], 6);
+        expect(geometry.materialS[i]).toBeGreaterThanOrEqual(0);
+        expect(geometry.materialS[i]).toBeLessThanOrEqual(cut);
+      }
+    }
+    const empty = buildVisibleRibbon(samples, 0, 0.006, head, true);
+    expect(empty.indices.length).toBe(0);
+    expect(empty.materialS.length).toBe(empty.positions.length / 3);
+  });
+
+  it('assigns the original sample coordinate to extra vertices on a narrower outgoing seam', () => {
+    const collider = { center: [0, 0, 0] as const, radii: [1, 1, 1] as const, clearance: 0.018 };
+    const samples = [
+      { s: 0, point: [1, 0, 0] as const },
+      { s: 0.01, point: [1.02, 0, 0.01] as const },
+      { s: 0.02, point: [1.000001, 0, 0.02] as const },
+    ];
+    const full = buildRibbonGeometryData(samples.map(({ point }) => point), 0.006, collider, samples.map(({ s }) => s));
+    expect(full.sampleIndices).toBeDefined();
+    const seam = samples.length * 2;
+    expect(full.indices).toContain(seam);
+    expect(full.indices).toContain(seam + 1);
+    const geometry = buildVisibleRibbon(samples, 0.02, 0.006, collider, true);
+    expect(geometry.materialS.length).toBe(geometry.positions.length / 3);
+    for (const original of [seam, seam + 1]) {
+      const p = Array.from(full.positions.slice(original * 3, original * 3 + 3));
+      const matching: number[] = [];
+      for (let i = 0; i < geometry.materialS.length; i += 1) {
+        if (p.every((value, axis) => value === geometry.positions[i * 3 + axis])) matching.push(i);
+      }
+      expect(matching.length).toBeGreaterThan(0);
+      for (const i of matching) expect(geometry.materialS[i]).toBe(samples[full.sampleIndices![original]].s);
+    }
+  });
+
   it('keeps the full-tail tangent when all points stay close to the root', () => {
     const q = 0.9e-10, a = q / Math.sqrt(2);
     const samples = [

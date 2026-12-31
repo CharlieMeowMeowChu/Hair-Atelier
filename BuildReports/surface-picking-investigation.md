@@ -23,3 +23,13 @@ Next: reproduce and resolve the surface-to-tolerance transition, explicitly test
 **FAIL (candidate):** A local prototype choosing the nearest segment per strand passed the existing desktop Chromium cut-target smoke, but failed the folded-guide counterexample and exceeded the existing gzip budget by 44 bytes. It was not retained in application code. Earlier concurrent Chromium runs timed out during startup under load; the later single-browser cut-target run completed. No device performance or touch acceptance is implied.
 
 Next: design a tolerance policy that handles the competing cases, including self-overlap and cut-edge precision, without exceeding the existing size budget. Keep both ambiguity cases when validating it; do not treat the passing cut-target smoke as proof of correctness.
+
+## Clipped-surface coordinate foundation
+
+`buildVisibleRibbon` can now optionally return one Float64 material coordinate per actual emitted vertex. The default rendering call does not retain a coordinate array; enabling it preserves the same Float32 positions and indices. The surface-coordinate helper interpolates the values using Three.js triangle barycentrics and clamps numeric edge error to the triangle's material-coordinate range.
+
+**PASS (unit/build):** `npm run check` passed 259 unit tests, PWA/service-worker checks, production build and the existing bundle budget (153,265 / 153,600 bytes gzip). Tests cover clipped edges, exact sample boundaries, narrow seams, zero-length, rotated and back-facing geometry, invalid intersection data, and the previously observed B-strand surface at 16.5 mm.
+
+**PASS (desktop Chromium):** `npm run check:browser` passed the existing browser smoke, including canvas, rotation, multi-touch gestures, cut-release sweep, local persistence and offline reload. This uses emulated layouts and does not establish iPhone/iPad behavior or performance.
+
+This foundation is not yet connected to interactive picking. The original erroneous picking behavior, tolerance policy, curl length preservation, and mobile-device verification remain open. A separately explored candidate-projection approach also needs to handle side-on ribbons, locally visible edges and sweep cost before it can be proposed for use.
