@@ -33,3 +33,11 @@ Next: design a tolerance policy that handles the competing cases, including self
 **PASS (desktop Chromium):** `npm run check:browser` passed the existing browser smoke, including canvas, rotation, multi-touch gestures, cut-release sweep, local persistence and offline reload. This uses emulated layouts and does not establish iPhone/iPad behavior or performance.
 
 This foundation is not yet connected to interactive picking. The original erroneous picking behavior, tolerance policy, curl length preservation, and mobile-device verification remain open. A separately explored candidate-projection approach also needs to handle side-on ribbons, locally visible edges and sweep cost before it can be proposed for use.
+
+## Direct visible-surface hit
+
+`visibleSurfaceHit` now finds the first ribbon triangle on the exact pointer ray, checks head/ear obstruction on that ray, and maps the actual triangle hit to its material coordinate. A front triangle with missing or invalid coordinate data returns `blocked` rather than exposing a rear triangle. This helper assumes the caller supplies all visible ribbons; it does not implement touch-radius selection or zero-length roots.
+
+**PASS (automated):** the direct-hit tests cover same-strand overlap, head occlusion, a partially covered triangle with a visible edge, invalid front geometry, and the default B-strand 16.5 mm case. `npm run check` passed 262 tests and the bundle budget (153,265 / 153,600 bytes gzip); after adding the partial-occlusion and same-mesh overlap fixtures, the two affected suites passed all 8 tests.
+
+The interactive picker has not been changed: mixing this exact hit with the old line-tolerance fallback previously caused the 9 cm to 8 cm preview jump. Touch-radius picking must still use visible surfaces, including partially occluded edges, and compete with zero-length roots. A depth/ID buffer is a possible approach, not an established solution; device performance, screen-space resolution and WebGL readback require validation. No mobile testing or game acceptance is claimed.
