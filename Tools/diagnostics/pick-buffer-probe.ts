@@ -4,6 +4,7 @@ import { createDemoHairState } from '../../src/hair-core.ts';
 import { fullHairSamples } from '../../src/visible-hair.ts';
 import { buildVisibleRibbon } from '../../src/visible-ribbon.ts';
 import { materialCoordinateAtSurfaceHit } from '../../src/surface-material.ts';
+import { visibleSurfaceHit } from '../../src/visible-surface-hit.ts';
 const W=400,H=460, out:any={};
 try {
  const renderer = new T.WebGLRenderer({antialias:false,alpha:true});
@@ -25,8 +26,11 @@ try {
   const i=((H-1-y)*W+x)*4, R=data[i],G=data[i+1],B=data[i+2],A=data[i+3];if(!(R||G||B)||A===0)continue;
   const ds=(x+.5-px)**2+(y+.5-py)**2;if(ds>r*r)continue;if(!best||ds<best.d2)best={x,y,r:R,g:G,b:B,a:A,d2:ds}; }return best;}
  function coord(p:any){const ray=new T.Raycaster();ray.setFromCamera(new T.Vector2((p.x+.5)/W*2-1,1-(p.y+.5)/H*2),camera);const hit=ray.intersectObjects(meshes,false)[0],ob=ray.intersectObject(head,true)[0];if(!hit)return {reason:'raymiss'};if(ob&&ob.distance<hit.distance-1e-7)return {reason:'head'};return{id:hit.object.userData.strandId,s:materialCoordinateAtSurfaceHit(hit,(hit.object as T.Mesh).geometry.userData.materialS),depth:hit.distance};}
- render();let all=readAll();const world=new T.Vector3(-.04252772349864244,.24054181352257728,.03979906663298607).project(camera), px=(world.x+1)*W/2,py=(1-world.y)*H/2;
- const pixel=nearest(all,px,py,3);out.realB={px,py,pixel,scanner:nearestVisiblePixel(all,W,H,{left:0,top:0,right:W,bottom:H},{x:px,y:py},3),coordinate:pixel?coord(pixel):null};
+ const world=new T.Vector3(-.04252772349864244,.24054181352257728,.03979906663298607).project(camera), px=(world.x+1)*W/2,py=(1-world.y)*H/2;
+ const pointerRay=new T.Raycaster();pointerRay.setFromCamera(new T.Vector2(world.x,world.y),camera);
+ const direct=visibleSurfaceHit(pointerRay,meshes,head);
+ render();let all=readAll();
+ const pixel=nearest(all,px,py,3);out.realB={px,py,pixel,direct,scanner:nearestVisiblePixel(all,W,H,{left:0,top:0,right:W,bottom:H},{x:px,y:py},3),coordinate:pixel?coord(pixel):null};
  const readTimes:number[]=[],renderTimes:number[]=[],t=new Uint8Array(33*33*4);
  for(let i=0;i<5;i++){const t0=performance.now();renderer.readRenderTargetPixels(target,180,210,33,33,t);readTimes.push(performance.now()-t0);}
  for(let i=0;i<5;i++){const t0=performance.now();render();renderer.readRenderTargetPixels(target,180,210,33,33,t);renderTimes.push(performance.now()-t0);}

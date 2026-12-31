@@ -107,6 +107,7 @@ try {
   if (!equal(result.lowId.pixel, [1, 2, 3, 255]) || result.lowId.scanner.id !== 197121) throw new Error('RGBA ID round-trip failed: ' + JSON.stringify(result.lowId));
   if (!equal(result.overlap.covered, [255, 0, 0, 255]) || !equal(result.overlap.occluded, [0, 0, 0, 255]) || !equal(result.overlap.exposed, [0, 255, 0, 255])) throw new Error('Depth/visibility probe failed: ' + JSON.stringify(result.overlap));
   if (result.realB.scanner?.id !== 65280 || result.realB.coordinate?.id !== 'B') throw new Error('Default B surface probe failed: ' + JSON.stringify(result.realB));
+  if (result.realB.direct?.kind !== 'hit' || result.realB.direct.strandId !== 'B' || Math.abs(result.realB.direct.s - .0165) > .00001) throw new Error('Exact pointer ray did not recover the B coordinate: ' + JSON.stringify(result.realB));
   console.log(JSON.stringify(result));
 } finally {
   client?.close(); await stop(chrome); await stop(vite);
