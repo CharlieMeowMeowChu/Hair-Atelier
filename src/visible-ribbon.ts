@@ -35,12 +35,15 @@ function visibleWindow(samples: readonly HairCollisionSample[], length: number):
 }
 
 /** Clip the original triangles, preserving their actual surface and diagonal. */
-export function buildVisibleRibbon(samples: readonly HairCollisionSample[], length: number, width: number, collider: EllipsoidCollider): RibbonGeometryData {
+export function buildVisibleRibbon(samples: readonly HairCollisionSample[], length: number, width: number, collider: EllipsoidCollider, includeMaterialS: true): RibbonGeometryData & { materialS: Float64Array };
+export function buildVisibleRibbon(samples: readonly HairCollisionSample[], length: number, width: number, collider: EllipsoidCollider, includeMaterialS?: false): RibbonGeometryData;
+export function buildVisibleRibbon(samples: readonly HairCollisionSample[], length: number, width: number, collider: EllipsoidCollider, includeMaterialS = false): RibbonGeometryData & { materialS?: Float64Array } {
   const window = visibleWindow(samples, length);
   const full = buildRibbonGeometryData(window.map((sample) => sample.point), width, collider, window.map((sample) => sample.s));
   type Vertex = { p: [number, number, number]; s: number };
   const positions: number[] = [];
   const indices: number[] = [];
+  const materialS: number[] | undefined = includeMaterialS ? [] : undefined;
   const vertex = (index: number): Vertex => ({ p: [full.positions[index * 3], full.positions[index * 3 + 1], full.positions[index * 3 + 2]], s: window[full.sampleIndices?.[index] ?? Math.floor(index / 2)].s });
   for (let i = 0; i < full.indices.length; i += 3) {
     const triangle = [vertex(full.indices[i]), vertex(full.indices[i + 1]), vertex(full.indices[i + 2])];
@@ -56,7 +59,7 @@ export function buildVisibleRibbon(samples: readonly HairCollisionSample[], leng
     }
     if (polygon.length < 3) continue;
     const start = positions.length / 3;
-    for (const item of polygon) positions.push(...item.p);
+    for (const item of polygon) { positions.push(...item.p); materialS?.push(item.s); }
     for (let j = 1; j + 1 < polygon.length; j += 1) indices.push(start, start + j, start + j + 1);
   }
   const vertices = new Float32Array(positions);
@@ -79,5 +82,5 @@ export function buildVisibleRibbon(samples: readonly HairCollisionSample[], leng
     }
   }
   indices.length = kept;
-  return { positions: vertices, indices: new Uint32Array(indices) };
+  return { positions: vertices, indices: new Uint32Array(indices), ...(materialS ? { materialS: new Float64Array(materialS) } : {}) };
 }
