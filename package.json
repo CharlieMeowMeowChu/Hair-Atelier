@@ -20,6 +20,7 @@
     "check:curl-direction": "node Tools/curl-direction-browser-smoke.mjs",
     "check:curl-idempotent": "node Tools/identical-curl-browser-smoke.mjs",
     "measure:ui-stretch": "node Tools/measure-ui-stretch-browser.mjs",
+    "diagnose:pick-buffer": "node Tools/diagnostics/pick-buffer-probe.mjs",
     "check:curl-target": "node Tools/curl-target-preview-smoke.mjs",
     "check:cut-target": "node Tools/cut-preview-target-smoke.mjs",
     "check:cut-coalesced": "node Tools/cut-coalesced-smoke.mjs",
