@@ -5,6 +5,7 @@ import { fullHairSamples } from './visible-hair';
 import { nearestVisibleHairHit } from './occlusion';
 import { buildVisibleRibbon } from './visible-ribbon';
 import { materialCoordinateAtSurfaceHit } from './surface-material';
+import { visibleSurfaceHit } from './visible-surface-hit';
 
 describe('material coordinate on a visible ribbon triangle', () => {
   it('interpolates the real clipped mesh in a rotated world, including its cut edge', () => {
@@ -50,8 +51,9 @@ describe('material coordinate on a visible ribbon triangle', () => {
       const geometry = new BufferGeometry();
       geometry.setAttribute('position', new BufferAttribute(data.positions, 3));
       geometry.setIndex(new BufferAttribute(data.indices, 1));
+      geometry.userData.materialS = data.materialS;
       const mesh = new Mesh(geometry, new MeshBasicMaterial({ side: DoubleSide }));
-      mesh.userData = { id: strand.id, materialS: data.materialS };
+      mesh.userData = { id: strand.id, strandId: strand.id, materialS: data.materialS };
       mesh.updateMatrixWorld(true);
       return mesh;
     });
@@ -71,5 +73,11 @@ describe('material coordinate on a visible ribbon triangle', () => {
     expect(hit).toBeDefined();
     expect(hit!.object.userData.id).toBe('B');
     expect(materialCoordinateAtSurfaceHit(hit!, hit!.object.userData.materialS)).toBeCloseTo(.0165, 5);
+    const direct = visibleSurfaceHit(ray, meshes, head);
+    expect(direct.kind).toBe('hit');
+    if (direct.kind === 'hit') {
+      expect(direct.strandId).toBe('B');
+      expect(direct.s).toBeCloseTo(.0165, 5);
+    }
   });
 });
