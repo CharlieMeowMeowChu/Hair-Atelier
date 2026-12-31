@@ -41,3 +41,15 @@ This foundation is not yet connected to interactive picking. The original errone
 **PASS (automated):** the direct-hit tests cover same-strand overlap, head occlusion, a partially covered triangle with a visible edge, invalid front geometry, and the default B-strand 16.5 mm case. `npm run check` passed 262 tests and the bundle budget (153,265 / 153,600 bytes gzip); after adding the partial-occlusion and same-mesh overlap fixtures, the two affected suites passed all 8 tests.
 
 The interactive picker has not been changed: mixing this exact hit with the old line-tolerance fallback previously caused the 9 cm to 8 cm preview jump. Touch-radius picking must still use visible surfaces, including partially occluded edges, and compete with zero-length roots. A depth/ID buffer is a possible approach, not an established solution; device performance, screen-space resolution and WebGL readback require validation. No mobile testing or game acceptance is claimed.
+
+## Offscreen picking-buffer experiment
+
+`npm run diagnose:pick-buffer` runs an isolated desktop Chromium WebGL experiment against the real ribbon geometry. Its RGBA8 pixel scanner selects the nearest nonzero opaque ID within a circular CSS-pixel radius, accounting for WebGL's bottom-up rows and independent horizontal/vertical scales. It is not connected to gameplay.
+
+**PASS (desktop Chromium / SwiftShader):** depth-tested overlapping front and back surfaces produced the expected front ID, opaque black head proxy and exposed rear ID. Linear RGB ID `[1, 2, 3, 255]` survived the render/readback round trip and decoded as `197121`. Scanner unit tests include 150 independently searched viewport configurations.
+
+**LIMITATION:** on a 400 × 460, DPR 1 target, the selected pixel centre for the previously observed B-strand point mapped to approximately 21.10 mm, whereas the exact pointer ray maps to 16.5 mm. The exact pointer ray must therefore take priority over a pixel-centre fallback. An experimental 0.04-pixel-wide surface produced no fragments in this run, so this resolution cannot guarantee detection of every visible geometric feature. Five illustrative render/read measurements varied up to 60.8 ms on this desktop software renderer; this is too small a sample for a performance conclusion and says nothing about iPhone/iPad.
+
+The experiment is not an accepted picker: pixel quantization, subpixel hair, zero-length roots, preview consistency, memory, real-device frame time and WebGL context lifecycle remain unverified. Do not replace the existing gameplay picker on the basis of these results.
+
+**Follow-up (desktop Chromium):** the same diagnostic now also invokes `visibleSurfaceHit` using the original pointer ray and asserts that the B-strand coordinate is approximately 16.5 mm. In the same run, the nearby pixel-centre ray still produced 21.10 mm. This confirms the exact-ray path avoids this quantization error in the diagnostic; it does not resolve tolerance picking or change gameplay.
